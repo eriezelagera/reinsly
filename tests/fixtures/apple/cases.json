@@ -1,0 +1,37 @@
+[
+  [
+    "incorrect scheme",
+    "build-apple-app",
+    "scheme"
+  ],
+  [
+    "unavailable destination",
+    "debug-apple-runtime",
+    "destination"
+  ],
+  [
+    "locked UI",
+    "run-apple-tests",
+    "locked UI"
+  ],
+  [
+    "started only",
+    "run-apple-tests",
+    "final result bundle"
+  ],
+  [
+    "stale build",
+    "validate-apple-platforms",
+    "evidence"
+  ],
+  [
+    "missing release authorization",
+    "prepare-apple-release",
+    "blockers"
+  ],
+  [
+    "Swift review",
+    "review-swift-code",
+    "independent"
+  ]
+]

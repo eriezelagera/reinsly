@@ -1,0 +1,141 @@
+"""Stateless decisions apart from bounded session-local suppression."""
+import re
+import json
+import tempfile
+import time
+from pathlib import Path
+
+from . import PACKAGE
+from .config import resolve
+from .failures import classify, CODES
+from .profiles import project_root
+from .state import Scope, clear, cleanup, digest, update_state
+
+EVENTS = {"SessionStart": "session_start", "PreToolUse": "pre_tool_use", "PostToolUse": "post_tool_use"}
+RECOVERY = {
+    "semantic": "Verify Serena’s active project and connection before relying on symbols.",
+    "context": "Check the approved retrieval provider and session scope before querying again.",
+    "apple_build": "Verify the active Apple workspace, scheme and available destination before retrying.",
+    "shell": "Check RTK availability and the project’s permitted shell fallback.",
+    "markdown": "Check MDQ availability and the permitted section extraction fallback.",
+}
+
+
+def pre(event, policy, scope):
+    if event.get("tool_name") != "Bash":
+        return
+    command = event.get("tool_input", {}).get("command", "")
+    if re.fullmatch(r"xcodebuild (?:build|test|archive)", command):
+        if (policy.get("tools.apple_build.mode") == "required"
+                and policy.get("tools.apple_build.provider") == "mobilebuildmcp"):
+            return "apple-route", "Use the required MobileBuildMCP route for this operation."
+    match = re.fullmatch(r"(?:rtk )?cat ([\w./-]+\.md)", command)
+    if not match or policy.get("tools.markdown.mode") == "disabled":
+        return
+    root = Path(scope.workspace).resolve()
+    path = (Path(event.get("cwd", root)) / match[1]).resolve()
+    if path.is_relative_to(root) and path.is_file() and path.stat().st_size > 65536:
+        return "large-markdown", "Select the relevant Markdown section with the approved reader first."
+
+
+def failure(event):
+    tool = event.get("tool_name", "")
+    result = event.get("tool_response")
+    if not isinstance(result, dict):
+        return
+    if tool == "Bash" and result.get("exit_code") == 127:
+        command = event.get("tool_input", {}).get("command", "")
+        match = re.fullmatch(r"(rtk|mdq) [\w./ -]+", command)
+        if match:
+            return match[1], "command_not_found"
+    match = re.fullmatch(r"mcp__(serena|mobilebuildmcp|context[-_]mode)__.+", tool)
+    if match and result.get("isError") is not False:
+        details = result.get("structuredContent") or result
+        if isinstance(details, dict):
+            return match[1].replace("_", "-"), details.get("code")
+
+
+def handle(event, policy, state):
+    kind = event.get("hook_event_name")
+    if not state or kind not in EVENTS or not policy.get("hooks." + EVENTS[kind]):
+        return
+    now = time.time()
+    field = "issued"
+    remove = {}
+    if kind == "SessionStart":
+        source = event.get("source")
+        if source in ("clear", "fork"):
+            clear(state)
+            return
+        if source == "startup":
+            cleanup(state, now)
+            required = policy.get("policy.required_capabilities")
+            if not required:
+                return
+            key = "required"
+            note = "Verify required project routes before use: " + ", ".join(required) + "."
+        elif source in ("resume", "compact") and policy.get("continuity.owner") == "reinsly":
+            key = source
+            note = "Reconcile prior context with the current checkout, local policy and current authorization."
+        else:
+            return
+    elif kind == "PreToolUse":
+        advice = pre(event, policy, state)
+        if not advice:
+            return
+        key, note = advice
+        if policy.get("enforcement.tool_routing") == "block" and key == "apple-route":
+            return {"hookSpecificOutput": {"hookEventName": kind, "permissionDecision": "deny",
+                                           "permissionDecisionReason": note}}
+    else:
+        response = event.get("tool_response")
+        if isinstance(response, dict) and response.get("isError") is False:
+            tool = event.get("tool_name", "")
+            if not tool.startswith("mcp__"):
+                return
+            provider = tool.split("__")[1].replace("_", "-")
+            if provider in CODES:
+                cap, codes = CODES[provider]
+                if policy.get(f"tools.{cap}.provider", provider) != provider:
+                    return
+                update_state(state, {}, now, remove={"diagnosed": [digest(cap, c) for c in codes]})
+            return
+        provider, code = failure(event) or (None, None)
+        cap = classify({"provider": provider, "code": code})
+        if not cap or policy.get(f"tools.{cap}.mode") == "disabled":
+            return
+        if policy.get(f"tools.{cap}.provider", provider) != provider:
+            return
+        field, key = "diagnosed", digest(cap, code)
+        remove = {"verified": [cap]}
+    if not update_state(state, {field: [key]}, now, remove=remove, claim=True):
+        return
+    if field == "diagnosed":
+        from .doctor import diagnose, observe
+        observed = observe(config=policy, scope=cap) if cap in ("shell", "markdown") else {}
+        report = diagnose(cap, observed, config=policy)
+        note = RECOVERY[cap] + " (" + report["status"] + ")"
+    return {"hookSpecificOutput": {"hookEventName": kind, "additionalContext": note}}
+
+
+def package_version():
+    return json.loads((PACKAGE / "plugin.json").read_bytes())["version"]
+
+
+def dispatch(event):
+    cwd, session = event.get("cwd"), event.get("session_id")
+    if not isinstance(cwd, str) or not isinstance(session, str) or not session or not Path(cwd).is_absolute():
+        return
+    root = project_root(Path(cwd))
+    config = resolve(root)
+    head = root / ".git/HEAD"
+    revision = ""
+    git = root / ".git"
+    if git.is_symlink() or git.is_file() or head.is_symlink():
+        # Never follow repository-controlled pointers outside this workspace.
+        session = ""
+    elif head.is_file():
+        with head.open("rb") as f:
+            revision = digest(f.read(512).hex())
+    scope = Scope(str(root), session, revision, digest(package_version(), config.history), Path(tempfile.gettempdir()))
+    return handle(event, config, scope)

@@ -1,0 +1,3 @@
+capability = "semantic"
+provider = "serena"
+operations = ["serena_repl"]

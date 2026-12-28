@@ -1,0 +1,12 @@
+# Private adoption and rollback
+
+Use the two packages together at one reviewed version, or core alone. The local catalog is `.agents/plugins/marketplace.json`. Read the [native packaging guidance](https://developers.openai.com/plugins/build/plugins) and [hook contracts](https://learn.chatgpt.com/docs/hooks) for the target surface. Hook availability and cache layout may vary.
+
+1. Record current marketplace, effective plugin versions, local constraints, config and existing hook owners. Preserve the previous verified pair and project settings. Confirm permissions before changing anything.
+2. Use the local acceptance probe on a machine with Codex CLI. It creates temporary home directories, installs isolated copies, exercises a synthetic patch version, restores the starting pair and removes only its temporary fixture. It never approves hook trust. The probe requires CLI support for plugin management, debug prompt input and the app-server hook registry.
+3. For approved adoption, register the reviewed marketplace root through native Codex controls. Select core, then Apple if needed. Check actual installed files, versions, skill visibility and hook source. Review changed scripts and trust in the host. Do not infer delivery from a listing. Retain project-level safeguards when hooks are missing.
+4. Before Git distribution, independently confirm a populated authorized remote, object format and full resolved revision of the chosen ref. Compare installed identities with that source. Do not assume SHA-256 support from a successful clone or generic ref support. If unresolved, keep distribution local only.
+5. Validate synthetic tasks and local policy with hooks disabled before enabling one approved capability at a time. Check a fresh session with reviewed hooks. Halt on privacy exposure, repeated guidance, lost safeguards, unavailable mandatory evidence or performance regression.
+6. To roll back, suspend new routes, restore the previous native marketplace selection, plugin pair and compatible project settings. Review hook changes again. Check installed payload and smoke behavior in a fresh session. Preserve unrelated settings, source history and user data. If no prior version exists, return to the prior project-only baseline.
+
+Keep independent project policy effective in every mode. Do not replace existing controls until observed behavior is equivalent. Consumer rollout, publication and licensing are distinct decisions.

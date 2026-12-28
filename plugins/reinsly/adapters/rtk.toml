@@ -1,0 +1,3 @@
+capability = "shell"
+provider = "rtk"
+operations = ["rtk"]

@@ -1,0 +1,3 @@
+capability = "context"
+provider = "context-mode"
+operations = ["ctx_index","ctx_search"]

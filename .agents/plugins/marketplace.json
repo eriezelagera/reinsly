@@ -1,0 +1,32 @@
+{
+  "name": "reinsly",
+  "interface": {
+    "displayName": "Reinsly"
+  },
+  "plugins": [
+    {
+      "name": "reinsly",
+      "source": {
+        "source": "local",
+        "path": "./plugins/reinsly"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "reinsly-apple",
+      "source": {
+        "source": "local",
+        "path": "./plugins/reinsly-apple"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

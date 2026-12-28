@@ -1,0 +1,3 @@
+capability = "markdown"
+provider = "mdq"
+operations = ["mdq"]

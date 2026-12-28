@@ -1,0 +1,40 @@
+[hooks]
+session_start = true
+pre_tool_use = true
+post_tool_use = true
+stop = false
+
+[communication]
+verbosity = "concise"
+prefer_tables = true
+summary = true
+
+[enforcement]
+tool_routing = "guide"
+validation = "adaptive"
+
+[continuity]
+owner = "auto"
+
+[policy]
+required_capabilities = []
+
+[tools.shell]
+mode = "auto"
+fallback = []
+
+[tools.markdown]
+mode = "auto"
+fallback = []
+
+[tools.semantic]
+mode = "auto"
+fallback = []
+
+[tools.context]
+mode = "auto"
+fallback = []
+
+[tools.apple_build]
+mode = "auto"
+fallback = []

@@ -1,0 +1,40 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "^(startup|resume|clear|compact|fork)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec python3 -ISB \"$PLUGIN_ROOT/reinsly/hook_entry.py\"",
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec python3 -ISB \"$PLUGIN_ROOT/reinsly/hook_entry.py\"",
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(Bash|mcp__(serena|context[-_]mode|mobilebuildmcp)__.+)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec python3 -ISB \"$PLUGIN_ROOT/reinsly/hook_entry.py\"",
+            "timeout": 1
+          }
+        ]
+      }
+    ]
+  }
+}

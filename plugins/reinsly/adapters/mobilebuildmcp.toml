@@ -1,0 +1,3 @@
+capability = "apple_build"
+provider = "mobilebuildmcp"
+operations = ["session_show_defaults"]

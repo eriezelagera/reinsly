@@ -1,0 +1,23 @@
+[
+  {
+    "hook_event_name": "SessionStart",
+    "source": "resume"
+  },
+  {
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "cat huge.md"
+    }
+  },
+  {
+    "hook_event_name": "PostToolUse",
+    "tool_name": "mcp__serena__serena_repl",
+    "tool_response": {
+      "isError": true,
+      "structuredContent": {
+        "code": "project_mismatch"
+      }
+    }
+  }
+]

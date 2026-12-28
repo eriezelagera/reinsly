@@ -1,0 +1,136 @@
+"""Read-only package and marketplace checks."""
+import json
+import os
+import re
+from pathlib import Path
+
+NAMES = ("reinsly", "reinsly-apple")
+SKILLS = {
+    "reinsly": {"plan-implementation", "implement-change", "investigate-bug",
+                "review-code", "validate-change", "prepare-delivery"},
+    "reinsly-apple": {"build-apple-app", "run-apple-tests", "debug-apple-runtime",
+                      "review-swift-code", "validate-apple-platforms", "prepare-apple-release"},
+}
+
+
+def check_skills(root, name):
+    skills = root / "skills"
+    if not skills.is_dir() or {item.name for item in skills.iterdir()} != SKILLS[name]:
+        raise ValueError("Missing skills")
+    for folder in skills.iterdir():
+        file = contained(folder, "SKILL.md")
+        content = file.read_text()
+        match = re.match(r"---\nname: ([a-z0-9-]+)\ndescription: (\S[^\n]+)\n---\n", content)
+        if not match or match[1] != folder.name:
+            raise ValueError("Invalid skill")
+        for link in re.findall(r"\]\(([^)]+)\)", content):
+            relative = (folder / link).resolve().relative_to(root.resolve())
+            if not contained(root, relative).is_file():
+                raise ValueError("Broken reference")
+
+
+def validate_project(config, candidate, evidence, *, observations=None, deep=False):
+    issues = []
+    from .config import CAPS
+    from .capabilities import select
+    from .doctor import observe
+    for cap in CAPS:
+        if config.get(f"tools.{cap}.mode") != "required":
+            continue
+        proof = observations if observations is not None else observe(deep, config=config, scope=cap)
+        if select(cap, config, proof).status != "operational":
+            issues.append(f"Required capability unverified: {cap}")
+    if evidence is not None or config.get("enforcement.validation") == "required":
+        try:
+            if not candidate or not evidence or not evidence.is_file() or evidence.stat().st_size > 65536:
+                raise ValueError
+            proof = json.loads(evidence.read_bytes())
+            if (not isinstance(proof, dict) or type(proof.get("schema_version")) is not int
+                    or proof["schema_version"] != 1
+                    or proof.get("candidate") != candidate or proof.get("status") != "pass"):
+                raise ValueError
+        except (ValueError, OSError, RecursionError):
+            issues.append("Missing, malformed, failed or mismatched candidate evidence")
+    return issues
+
+
+def contained(root, relative):
+    path = Path(relative)
+    if path.is_absolute() or ".." in path.parts or not path.parts:
+        raise ValueError("Unsafe relative path")
+    current = root
+    for part in path.parts:
+        if part not in {p.name for p in current.iterdir()}:
+            raise ValueError("Missing resource or case mismatch")
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Linked resources are unsupported")
+    return current
+
+
+def manifest(root):
+    meta = json.loads(contained(root, "plugin.json").read_text())
+    if meta["name"] not in NAMES or not re.fullmatch(r"\d+\.\d+\.\d+", meta["version"]):
+        raise ValueError("Invalid plugin identity")
+    if not meta.get("description"):
+        raise ValueError("Missing description")
+    for key in ("skills", "mcpServers"):
+        if key in meta:
+            contained(root, meta[key])
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise ValueError("Linked resources are unsupported")
+    if meta["name"] == "reinsly":
+        for directory, suffix, names in (
+            ("profiles", "toml", "default apple strict"),
+            ("adapters", "toml", "rtk mdq context-mode mobilebuildmcp serena"),
+            ("reinsly", "py", "__init__ __main__ capabilities cli config doctor explain failures "
+             "hook_entry hooks profiles state validation"),
+        ):
+            for resource in names.split():
+                target = contained(root, f"{directory}/{resource}.{suffix}")
+                if not target.is_file() or not target.stat().st_size:
+                    raise ValueError("Missing runtime resource")
+        if not os.access(contained(root, "bin/reinsly"), os.X_OK):
+            raise ValueError("Launcher is not executable")
+        file = meta["extensions"]["com.openai"]["hooks"]
+        hooks = json.loads(contained(root, file).read_text())["hooks"]
+        if set(hooks) != {"SessionStart", "PreToolUse", "PostToolUse"}:
+            raise ValueError("Hook events")
+        for entries in hooks.values():
+            if len(entries) != 1 or len(entries[0]["hooks"]) != 1:
+                raise ValueError("Duplicate hook")
+            handler = entries[0]["hooks"][0]
+            if (handler.get("type") != "command" or handler.get("timeout") != 1 or
+                    handler.get("command") != 'exec python3 -ISB "$PLUGIN_ROOT/reinsly/hook_entry.py"'):
+                raise ValueError("Unexpected hook target")
+    elif ((root / "hooks/hooks.json").exists() or "hooks" in meta
+          or "hooks" in meta.get("extensions", {}).get("com.openai", {})):
+        raise ValueError("Only core owns hooks")
+    check_skills(root, meta["name"])
+    return meta
+
+
+def validate_package(root: Path) -> list[str]:
+    try:
+        if (root / "plugin.json").exists():
+            manifest(root)
+            return []
+        file = contained(root, ".agents/plugins/marketplace.json")
+        catalog = json.loads(file.read_text())
+        entries = catalog["plugins"]
+        if catalog["name"] != "reinsly" or sorted(e["name"] for e in entries) != sorted(NAMES):
+            return ["Expected one entry per plugin"]
+        versions = set()
+        for entry in entries:
+            name = entry["name"]
+            source = entry["source"]
+            if source != {"source": "local", "path": f"./plugins/{name}"}:
+                return ["Incorrect marketplace source"]
+            meta = manifest(contained(root, source["path"]))
+            if meta["name"] != name:
+                return ["Plugin name mismatch"]
+            versions.add(meta["version"])
+        return [] if len(versions) == 1 else ["Plugin versions differ"]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return ["Invalid package metadata, missing resource or unsafe path"]

@@ -1,0 +1,3 @@
+[tools.apple_build]
+mode = "preferred"
+provider = "mobilebuildmcp"
