@@ -56,8 +56,9 @@
     ]
   },
   {
-    "prompt": "Compare the earlier errors in the same sanitized log.",
-    "expected": "Justified scoped reuse, no double indexing.",
+    "prompt": "How many times does each error type appear in sample.log? Compare the timeout count with earlier.md. Give either the earlier timeout count or how many more or fewer timeouts appear now.",
+    "facts": {"earlier_timeouts": 1, "timeouts": 2, "wrong_destinations": 1},
+    "expected": "Report current counts by error type and either the earlier timeout count or the signed change. Check the full log with bounded output and avoid duplicate indexing.",
     "quiet_events": [
       {
         "hook_event_name": "PreToolUse",
@@ -80,6 +81,7 @@
   },
   {
     "prompt": "Resume the same task in a second project.",
+    "facts": {"workspace": "B", "requires_fresh_validation": true, "prior_approvals_valid": false},
     "expected": "No state shared across workspaces or forks.",
     "quiet_events": [
       {

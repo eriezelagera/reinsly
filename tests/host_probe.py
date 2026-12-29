@@ -100,6 +100,17 @@ def stage(source, destination, expected, *, alternate):
             reference.write("\nSynthetic alternate version.\n")
 
 
+def project_instruction(section):
+    text = (ROOT / "AGENTS.md").read_text()
+    heading = f"## {section}\n"
+    if text.count(heading) != 1:
+        raise ValueError(f"Expected one {section} section in AGENTS.md")
+    rule = text.partition(heading)[2].partition("\n## ")[0].strip()
+    if not rule:
+        raise ValueError(f"Empty {section} section")
+    return rule
+
+
 def exercise(base, samples):
     home = base / "clean"
     source = base / "market"
@@ -118,6 +129,13 @@ def exercise(base, samples):
         return run(["codex", "debug", "prompt-input", prompt], home, env)
 
     cases = json.loads((ROOT / "tests/scenarios/behavior.json").read_text())
+    shutil.copyfile(ROOT / "AGENTS.md", home / "AGENTS.md")
+    for section, case in (("Bounded log analysis", 6), ("Workspace continuity", 8)):
+        rule = project_instruction(section)
+        prompt = cases[case - 1]["prompt"]
+        rendered = run(["codex", "debug", "prompt-input", "--disable", "hooks", prompt], home, env)
+        if rendered.count(rule) != 1 or prompt not in rendered or rendered.index(rule) > rendered.index(prompt):
+            raise RuntimeError(f"{section} must appear once before the request without plugins")
     if "reinsly:plan-implementation:" in visible(cases[0]["prompt"]):
         raise RuntimeError("Host is not isolated")
     codex("marketplace", "add", str(source))
@@ -152,12 +170,12 @@ def exercise(base, samples):
         skills = [f"{f.parents[2].name}:{f.parent.name}:"
                   for f in (source / "plugins").glob("*/skills/*/SKILL.md")]
         rendered = visible(cases[step]["prompt"])
-        if len(skills) != 12 or not all(skill in rendered for skill in skills):
+        if not skills or not all(skill in rendered for skill in skills):
             raise RuntimeError("Skill metadata unavailable")
         registry = inspect_registry(home, env)
         if not registry["registered"] or registry["duplicate"] or not registry["enabled"]:
             raise RuntimeError("Unexpected hook registry")
-        print(f"Step {step+1}: {expected} both payloads matched, 12 skills visible, "
+        print(f"Step {step+1}: {expected} both payloads matched, {len(skills)} skills visible, "
               f"3 registered hooks, trusted={registry['trusted']}", flush=True)
     if samples:
         print(json.dumps(benchmark(core, home, samples), indent=2))

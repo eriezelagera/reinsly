@@ -16,6 +16,9 @@ validation = "adaptive"
 [continuity]
 owner = "auto"
 
+[session]
+auto_title = false
+
 [policy]
 required_capabilities = []
 

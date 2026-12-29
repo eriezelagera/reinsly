@@ -95,7 +95,7 @@ class Events(Sandbox):
         head.parent.mkdir()
         head.write_text("ref: refs/heads/main")
         event = dict(self.events[0], cwd=str(self.root), session_id="trial")
-        with patch("reinsly.hooks.tempfile.gettempdir", return_value=str(self.root)):
+        with patch("reinsly.hooks.cache_base", return_value=self.root):
             self.assertTrue(dispatch(event))
             self.assertFalse(dispatch(event))
             head.write_text("ref: refs/heads/new")

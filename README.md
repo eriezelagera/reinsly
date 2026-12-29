@@ -24,7 +24,14 @@ Use the absolute path to the bundled launcher in a consumer workspace. Pass `--r
 | Trace one preference | `reinsly explain communication.summary` |
 | Show explicit project overrides | `reinsly explain --overrides --json` |
 | Check local readiness | `reinsly doctor` |
+| Compare counts in a typed log | `reinsly compare-log-errors application.log --type TIMEOUT --previous 4` |
+| Update an opted-in task title | `reinsly session-title "Review log comparison"` |
+| Watch an existing job | `reinsly monitor --timeout 600 --interval 5 --check /absolute/path/to/status` |
 | Check project invariants | `reinsly validate --scope project` |
+
+The log comparison streams a stable UTF-8 file with `ERROR CODE` or `ERROR error_type=CODE` lines. It returns uppercase code counts, the selected current and previous counts, and a signed delta. Unsupported error lines, more than 128 codes, lines over 64 KiB and changes during the scan stop the comparison without printing raw content.
+
+Supply only a trusted read-only status script after `--check`. Its arguments follow the path. Exit 75 means pending, 0 means complete and other exits stop as failures. The monitor suppresses probe output, removes per-check scratch and exits 124 when time runs out. It never starts the underlying job. Keep secrets out of arguments.
 
 The default configuration requires no project file. Reinsly cannot grant trust, infer approval or prove a live operation from configuration alone. See [configuration](docs/configuration.md), [validation and limits](docs/validation.md) and [adoption and rollback](docs/adoption.md).
 
@@ -32,6 +39,8 @@ The default configuration requires no project file. Reinsly cannot grant trust, 
 
 - Plan a change without editing files.
 - Investigate a failing test and identify the narrowest reliable check.
+- Compare errors across logs using complete searches with bounded results.
+- Resume work in a new project and check its current instructions and checkpoint.
 - Review this Swift change across the affected targets.
 
 Verify discovery and actual selection on your intended host before relying on automatic behavior.

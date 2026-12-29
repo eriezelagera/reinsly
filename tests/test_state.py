@@ -1,13 +1,28 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
+from tempfile import NamedTemporaryFile
+from unittest.mock import Mock, patch
 
 from common import Sandbox
-from reinsly.state import Scope, load_state, update_state, clear, cleanup
+from reinsly.state import Scope, cache_base, load_state, update_state, clear, cleanup
 
 
 class State(Sandbox):
     def scope(self, project="project", session="private", revision="main"):
         return Scope(project, session, revision, "policy", self.root)
+
+    def test_cache_base_uses_valid_tmpdir_or_platform_fallback(self):
+        fallback = self.root / "fallback"
+        with patch("tempfile.gettempdir", return_value=str(fallback)) as lookup:
+            with patch.dict(os.environ, TMPDIR=str(self.root)):
+                self.assertEqual(cache_base(), self.root)
+                lookup.assert_not_called()
+                with patch("os.access", return_value=False):
+                    self.assertEqual(cache_base(), fallback)
+            for path in ("", ".", str(self.root / "missing")):
+                with patch.dict(os.environ, TMPDIR=path):
+                    self.assertEqual(cache_base(), fallback)
 
     def test_boundaries(self):
         a = self.scope()
@@ -49,4 +64,22 @@ class State(Sandbox):
         update_state(a, {"issued": ["new"]}, 15)
         update_state(a, {"issued": ["old"]}, 12)
         self.assertEqual(load_state(a, 16)["issued"], ["new", "old"])
+
+    def test_failed_write_removes_only_its_own_temporary_file(self):
+        scope = self.scope()
+        self.assertTrue(update_state(scope, {"issued": ["saved"]}, 10))
+        neighbor = scope.file.parent / "other-work"
+        neighbor.write_text("keep")
+        before = set(scope.file.parent.iterdir())
+
+        def broken_writer(**kwargs):
+            temp = NamedTemporaryFile(**kwargs)
+            temp.write = Mock(side_effect=OSError("write failed"))
+            return temp
+
+        with patch("tempfile.NamedTemporaryFile", side_effect=broken_writer):
+            self.assertFalse(update_state(scope, {"issued": ["pending"]}, 11))
+        self.assertEqual(load_state(scope, 12), {"issued": ["saved"]})
+        self.assertEqual(neighbor.read_text(), "keep")
+        self.assertEqual(set(scope.file.parent.iterdir()), before)
 

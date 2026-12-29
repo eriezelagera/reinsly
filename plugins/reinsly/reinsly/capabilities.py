@@ -4,7 +4,7 @@ from functools import lru_cache
 
 from . import PACKAGE
 from .profiles import read, ConfigError
-from .config import CAPS
+from .config import CAPS, identifier
 
 
 @dataclass(frozen=True)
@@ -20,14 +20,24 @@ class Route:
     status: str
     alternatives: tuple
     reason: str
+    optional_operations: tuple = ()
 
 
 @lru_cache(maxsize=1)
 def adapters():
+    return load_adapters(PACKAGE)
+
+
+def load_adapters(package):
     items = {}
-    for path in (PACKAGE / "adapters").glob("*.toml"):
+    for path in (package / "adapters").glob("*.toml"):
         data = read(path)
-        if data.get("provider") != path.stem or data.get("capability") not in CAPS:
+        required = data.get("operations")
+        optional = data.get("optional_operations", [])
+        if (data.get("provider") != path.stem or data.get("capability") not in CAPS
+                or data["capability"] in items or not isinstance(required, list) or not required
+                or not isinstance(optional, list) or not all(map(identifier, required + optional))
+                or len(set(required + optional)) != len(required + optional)):
             raise ConfigError("Invalid adapter")
         items[data["capability"]] = data
     if set(items) != set(CAPS):
@@ -47,6 +57,8 @@ def select(capability, policy, observations) -> Route:
         obs = observations.get(provider, Observation())
         if not obs.aligned or obs.status not in ("available", "operational"):
             continue
+        if capability == "context" and not set(spec["operations"]).issubset(obs.operations or ()):
+            continue
         if provider != primary or provider in ("ast-grep", "text-search"):
             if mode == "required":
                 continue
@@ -61,6 +73,9 @@ def select(capability, policy, observations) -> Route:
                 continue
         if obs.operations is not None and not set(spec["operations"]).issubset(obs.operations):
             continue
-        return Route(provider, obs.status, alternatives, "Verify the operation in the active workspace")
+        declared = spec.get("optional_operations", ())
+        allowed = policy.get(key + "optional_operations", declared)
+        exposed = tuple(op for op in declared if op in allowed and op in (obs.operations or ()))
+        return Route(provider, obs.status, alternatives, "Verify the operation in the active workspace", exposed)
     return Route(None, "unknown", alternatives,
                  "Verify provider exposure, operations and workspace alignment")

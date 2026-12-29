@@ -1,7 +1,6 @@
 """Stateless decisions apart from bounded session-local suppression."""
 import re
 import json
-import tempfile
 import time
 from pathlib import Path
 
@@ -9,7 +8,7 @@ from . import PACKAGE
 from .config import resolve
 from .failures import classify, CODES
 from .profiles import project_root
-from .state import Scope, clear, cleanup, digest, update_state
+from .state import Scope, cache_base, cache_directory, clear, cleanup, digest, update_state
 
 EVENTS = {"SessionStart": "session_start", "PreToolUse": "pre_tool_use", "PostToolUse": "post_tool_use"}
 RECOVERY = {
@@ -29,11 +28,20 @@ def pre(event, policy, scope):
         if (policy.get("tools.apple_build.mode") == "required"
                 and policy.get("tools.apple_build.provider") == "mobilebuildmcp"):
             return "apple-route", "Use the required MobileBuildMCP route for this operation."
+    root = Path(scope.workspace).resolve()
+    cwd = Path(event.get("cwd", root)).resolve()
+    if ".log" in command:
+        from .log_reads import large_log_read
+        if large_log_read(command, root, cwd):
+            note = ("Read docs separately. Never cat the log. Count by type over the whole log "
+                    "(reinsly compare-log-errors or rg -c). Limit and redact matches. Delta = current - previous.")
+            if policy.get("tools.context.mode") != "disabled":
+                note += " For complex cases check approved context tools first."
+            return "large-log", note
     match = re.fullmatch(r"(?:rtk )?cat ([\w./-]+\.md)", command)
     if not match or policy.get("tools.markdown.mode") == "disabled":
         return
-    root = Path(scope.workspace).resolve()
-    path = (Path(event.get("cwd", root)) / match[1]).resolve()
+    path = (cwd / match[1]).resolve()
     if path.is_relative_to(root) and path.is_file() and path.stat().st_size > 65536:
         return "large-markdown", "Select the relevant Markdown section with the approved reader first."
 
@@ -64,21 +72,27 @@ def handle(event, policy, state):
     remove = {}
     if kind == "SessionStart":
         source = event.get("source")
-        if source in ("clear", "fork"):
+        owner = policy.get("continuity.owner")
+        if source == "clear":
             clear(state)
             return
+        notes = []
+        key = source
         if source == "startup":
             cleanup(state, now)
             required = policy.get("policy.required_capabilities")
-            if not required:
-                return
-            key = "required"
-            note = "Verify required project routes before use: " + ", ".join(required) + "."
-        elif source in ("resume", "compact") and policy.get("continuity.owner") == "reinsly":
-            key = source
-            note = "Reconcile prior context with the current checkout, local policy and current authorization."
-        else:
+            if required:
+                notes.append("Verify required project routes before use: " + ", ".join(required) + ".")
+        elif ((source == "fork" and owner in ("auto", "reinsly"))
+              or (source in ("resume", "compact") and owner == "reinsly")):
+            notes.append("Read this workspace's designated checkpoint before answering, even in read-only "
+                         "mode. Recheck local policy and authorization before continuing.")
+        if source in ("startup", "resume", "fork", "compact") and policy.get("session.auto_title"):
+            notes.append('Task titles enabled. On a new or changed primary task, run the bundled '
+                         'reinsly session-title "Short task summary" once. Omit private details and skip side questions.')
+        if not notes:
             return
+        note = " ".join(notes)
     elif kind == "PreToolUse":
         advice = pre(event, policy, state)
         if not advice:
@@ -122,12 +136,7 @@ def package_version():
     return json.loads((PACKAGE / "plugin.json").read_bytes())["version"]
 
 
-def dispatch(event):
-    cwd, session = event.get("cwd"), event.get("session_id")
-    if not isinstance(cwd, str) or not isinstance(session, str) or not session or not Path(cwd).is_absolute():
-        return
-    root = project_root(Path(cwd))
-    config = resolve(root)
+def session_scope(root, session, config):
     head = root / ".git/HEAD"
     revision = ""
     git = root / ".git"
@@ -137,5 +146,21 @@ def dispatch(event):
     elif head.is_file():
         with head.open("rb") as f:
             revision = digest(f.read(512).hex())
-    scope = Scope(str(root), session, revision, digest(package_version(), config.history), Path(tempfile.gettempdir()))
-    return handle(event, config, scope)
+    return Scope(str(root), session, revision, digest(package_version(), config.history), cache_base())
+
+
+def dispatch(event):
+    cwd, session = event.get("cwd"), event.get("session_id")
+    if not isinstance(cwd, str) or not isinstance(session, str) or not session or not Path(cwd).is_absolute():
+        return
+    root = project_root(Path(cwd))
+    config = resolve(root)
+    if event.get("hook_event_name") == "SessionStart" and event.get("source") == "startup":
+        if not config.get("hooks.session_start"):
+            return
+        # No notes and no existing cache to sweep. Avoid hashing Git and policy
+        # state and creating a directory and lock for an otherwise idle session.
+        if (not config.get("session.auto_title") and not config.get("policy.required_capabilities")
+                and not cache_directory(cache_base()).exists()):
+            return
+    return handle(event, config, session_scope(root, session, config))

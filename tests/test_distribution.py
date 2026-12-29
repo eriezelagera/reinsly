@@ -1,9 +1,23 @@
+import json
 import shutil
 from common import CORE, Sandbox
-from host_probe import identity, benchmark
+from host_probe import benchmark, identity, project_instruction
 
 
 class Distribution(Sandbox):
+    def test_log_rule_is_project_guidance(self):
+        rule = project_instruction("Bounded log analysis")
+        self.assertIn("entire permitted range", rule)
+        self.assertIn("matching excerpts", rule)
+        self.assertNotIn("\n", rule)
+
+    def test_workspace_rule_is_project_guidance(self):
+        rule = project_instruction("Workspace continuity")
+        self.assertIn("checkpoint or task file before replying", rule)
+        self.assertIn("read-only", rule)
+        self.assertIn("prior approvals", rule)
+        self.assertNotIn("\n", rule)
+
     def test_payload_changes(self):
         copy = shutil.copytree(CORE, self.root / "copy")
         self.assertEqual(identity(copy), identity(CORE))
@@ -22,9 +36,10 @@ class Distribution(Sandbox):
         from host_probe import stage
         for source in (CORE, APPLE):
             copy = self.root / source.name
-            stage(source, copy, "1.0.1", alternate=True)
+            version = json.loads((source / "plugin.json").read_text())["version"]
+            stage(source, copy, "2.0.0", alternate=True)
             self.assertNotEqual(identity(copy)["references/boundaries.md"],
                                 identity(source)["references/boundaries.md"])
-            stage(source, copy, "1.0.0", alternate=False)
+            stage(source, copy, version, alternate=False)
             self.assertEqual(identity(copy), identity(source))
 

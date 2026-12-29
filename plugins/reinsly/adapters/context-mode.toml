@@ -1,3 +1,4 @@
 capability = "context"
 provider = "context-mode"
 operations = ["ctx_index","ctx_search"]
+optional_operations = ["ctx_execute", "ctx_batch", "ctx_resume", "ctx_stats"]

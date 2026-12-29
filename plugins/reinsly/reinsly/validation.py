@@ -7,10 +7,27 @@ from pathlib import Path
 NAMES = ("reinsly", "reinsly-apple")
 SKILLS = {
     "reinsly": {"plan-implementation", "implement-change", "investigate-bug",
-                "review-code", "validate-change", "prepare-delivery"},
+                "review-code", "validate-change", "prepare-delivery",
+                "compare-log-errors", "resume-project-work"},
     "reinsly-apple": {"build-apple-app", "run-apple-tests", "debug-apple-runtime",
                       "review-swift-code", "validate-apple-platforms", "prepare-apple-release"},
 }
+
+
+def validate_name(kind, value, actual=None):
+    """Check the shared naming defaults and an optional exact readback."""
+    if kind == "branch":
+        if not re.fullmatch(r"(?:feat|fix|hotfix|chore|release)/[a-z0-9]+(?:-[a-z0-9]+)*", value):
+            return ["Expected a purpose prefix and lowercase hyphenated branch description"]
+    elif kind in ("commit", "pr-title"):
+        pattern = r"[a-z][a-z0-9-]*(?:\([a-z0-9][a-z0-9._/-]*\))?!?: \S(?:.*\S)?"
+        if not value.isprintable() or not re.fullmatch(pattern, value):
+            return ["Expected a one-line Conventional Commit subject with a lowercase type and optional scope"]
+    else:
+        return ["Unknown naming target"]
+    if actual is not None and actual != value:
+        return ["Saved name differs from the checked value"]
+    return []
 
 
 def check_skills(root, name):
@@ -23,6 +40,8 @@ def check_skills(root, name):
         match = re.match(r"---\nname: ([a-z0-9-]+)\ndescription: (\S[^\n]+)\n---\n", content)
         if not match or match[1] != folder.name:
             raise ValueError("Invalid skill")
+        if content.count("](../../references/boundaries.md)") != 1:
+            raise ValueError("Expected a single shared boundaries reference")
         for link in re.findall(r"\]\(([^)]+)\)", content):
             relative = (folder / link).resolve().relative_to(root.resolve())
             if not contained(root, relative).is_file():
@@ -85,12 +104,14 @@ def manifest(root):
             ("profiles", "toml", "default apple strict"),
             ("adapters", "toml", "rtk mdq context-mode mobilebuildmcp serena"),
             ("reinsly", "py", "__init__ __main__ capabilities cli config doctor explain failures "
-             "hook_entry hooks profiles state validation"),
+             "hook_entry hooks log_compare log_reads monitor profiles session_title state validation"),
         ):
             for resource in names.split():
                 target = contained(root, f"{directory}/{resource}.{suffix}")
                 if not target.is_file() or not target.stat().st_size:
                     raise ValueError("Missing runtime resource")
+        from .capabilities import load_adapters
+        load_adapters(root)
         if not os.access(contained(root, "bin/reinsly"), os.X_OK):
             raise ValueError("Launcher is not executable")
         file = meta["extensions"]["com.openai"]["hooks"]

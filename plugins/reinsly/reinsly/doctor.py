@@ -88,6 +88,8 @@ def diagnose(scope, observations, deep=False, *, config):
         mode = config.get(f"tools.{cap}.mode")
         add(cap, route.status, route.reason, mode == "required", route.status == "operational")
         checks[-1]["provider"] = route.provider
+        if cap == "context":
+            checks[-1]["optional_operations"] = list(route.optional_operations)
     status = max(("READY", *(c["status"] for c in checks if c["status"] != "SKIPPED")), key=EXIT.get)
     return dict(schema_version=1, status=status, checks=checks, deep=deep,
                 requested_version=version, installed_version=installed)
@@ -95,5 +97,6 @@ def diagnose(scope, observations, deep=False, *, config):
 
 def render_health(report):
     rows = [f'{c["name"]:16} {c["status"]:10} {c["evidence"]}  {c["reason"]}'
+            + (" · exposed " + ", ".join(c["optional_operations"]) if c.get("optional_operations") else "")
             for c in report["checks"]]
     return "\n".join([f'Reinsly {report["requested_version"]} · {report["status"]}', *rows])

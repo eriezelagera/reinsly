@@ -1,6 +1,6 @@
 from common import Sandbox
 from reinsly.capabilities import select, Observation, adapters
-from reinsly.config import resolve
+from reinsly.config import resolve, ConfigError
 
 
 class Routes(Sandbox):
@@ -20,6 +20,30 @@ class Routes(Sandbox):
             self.assertIsNone(route.provider)
         route = select("semantic", self.policy(), {"serena": Observation("operational")})
         self.assertEqual(route.provider, "serena")
+
+    def test_optional_context_operations(self):
+        required = ("ctx_index", "ctx_search")
+        policy = self.policy('tools.context.provider="private"\ntools.context.mode="required"')
+        for extra in [(), ("ctx_execute",), ("ctx_resume", "ctx_batch", "ctx_stats")]:
+            obs = {"private": Observation("available", required + extra + ("unrelated",))}
+            route = select("context", policy, obs)
+            self.assertEqual(route.provider, "private")
+            self.assertEqual(set(route.optional_operations), set(extra))
+            self.assertEqual(route.status, "available")
+        for obs in [Observation("available", ("ctx_execute",)), Observation("available", required, False)]:
+            self.assertIsNone(select("context", policy, {"private": obs}).provider)
+
+    def test_context_operation_restrictions(self):
+        obs = {"context-mode": Observation("operational", ("ctx_index", "ctx_search", "ctx_resume",
+                                                          "ctx_stats", "ctx_batch", "ctx_execute"))}
+        for options, expected in [('tools.context.optional_operations=[]', ()),
+                                  ('tools.context.optional_operations=["ctx_stats"]', ("ctx_stats",)),
+                                  ('tools.context.mode="disabled"', ())]:
+            self.assertEqual(select("context", self.policy(options), obs).optional_operations, expected)
+        self.assertEqual(select("context", self.policy(), {"context-mode": Observation("available")})
+                         .optional_operations, ())
+        with self.assertRaises(ConfigError):
+            self.policy('tools.context.optional_operations=["ctx_purge"]')
 
     def test_scoped(self):
         obs = {"context-mode": Observation("operational")}

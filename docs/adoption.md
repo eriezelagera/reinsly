@@ -10,3 +10,5 @@ Use the two packages together at one reviewed version, or core alone. The local 
 6. To roll back, suspend new routes, restore the previous native marketplace selection, plugin pair and compatible project settings. Review hook changes again. Check installed payload and smoke behavior in a fresh session. Preserve unrelated settings, source history and user data. If no prior version exists, return to the prior project-only baseline.
 
 Keep independent project policy effective in every mode. Do not replace existing controls until observed behavior is equivalent. Consumer rollout, publication and licensing are distinct decisions.
+
+For guidance before the first tool call, include the [bounded log](../AGENTS.md#bounded-log-analysis) and [workspace continuity](../AGENTS.md#workspace-continuity) rules in the consuming project's active instructions where equivalent guidance is missing. Point to the project's existing checkpoint or task file. Plugin installation leaves project instructions untouched. Verify each rule appears once in a fresh session with hooks off.

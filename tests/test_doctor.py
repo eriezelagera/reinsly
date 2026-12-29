@@ -1,13 +1,23 @@
 import json
 import subprocess
 
-from common import BIN, Sandbox
+from common import BIN, CORE, Sandbox
 from reinsly.doctor import diagnose, observe
 from reinsly.capabilities import Observation
 from reinsly.config import resolve
 
 
 class Health(Sandbox):
+    def test_reported_context_tools_are_not_operational_proof(self):
+        result = subprocess.run([BIN, "--root", self.root, "doctor", "--json", "--context-tools",
+                                 "context-mode", "ctx_search", "ctx_index", "ctx_batch", "ctx_purge"],
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        row = next(c for c in json.loads(result.stdout)["checks"] if c["name"] == "context")
+        self.assertEqual(row["evidence"], "available")
+        self.assertEqual(row["optional_operations"], ["ctx_batch"])
+        self.assertNotIn("ctx_purge", result.stdout)
+
     def test_passive(self):
         cmd = [BIN, "--root", self.root, "doctor", "--json"]
         one, two = [subprocess.run(cmd, text=True, capture_output=True) for _ in range(2)]
@@ -54,7 +64,8 @@ class Health(Sandbox):
             self.assertEqual(result["mdq"].status, "operational")
 
     def test_missing_identity(self):
-        report = diagnose("all", {"installed_version": "1.0.0"}, config=resolve(self.root))
+        version = json.loads((CORE / "plugin.json").read_text())["version"]
+        report = diagnose("all", {"installed_version": version}, config=resolve(self.root))
         check = next(c for c in report["checks"] if c["name"] == "installed")
         self.assertEqual(check["status"], "DEGRADED")
 

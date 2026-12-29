@@ -13,9 +13,9 @@ ENUMS = {
     "enforcement.tool_routing": ("guide", "warn", "block"),
     **{f"tools.{c}.mode": ("auto", "preferred", "required", "disabled") for c in CAPS},
 }
-FLAGS = {f"hooks.{h}" for h in HOOKS} | {"communication.prefer_tables", "communication.summary"}
+FLAGS = {f"hooks.{h}" for h in HOOKS} | {"communication.prefer_tables", "communication.summary", "session.auto_title"}
 PROVIDERS = {f"tools.{c}.provider" for c in CAPS}
-ARRAYS = {f"tools.{c}.fallback" for c in CAPS} | {"policy.required_capabilities"}
+ARRAYS = {f"tools.{c}.fallback" for c in CAPS} | {"policy.required_capabilities", "tools.context.optional_operations"}
 KEYS = FLAGS | PROVIDERS | ARRAYS | set(ENUMS)
 
 
@@ -39,6 +39,9 @@ def check(key, value, source):
                  and len(value) == len(set(value)))
         if key == "policy.required_capabilities" and valid:
             valid = set(value).issubset(CAPS)
+        if key == "tools.context.optional_operations" and valid:
+            from .capabilities import adapters
+            valid = set(value).issubset(adapters()["context"].get("optional_operations", ()))
     if not valid:
         raise ConfigError(f"Invalid setting {key} in {source}")
 

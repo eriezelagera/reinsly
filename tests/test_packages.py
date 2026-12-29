@@ -13,8 +13,9 @@ class Packages(Sandbox):
             for command in ([str(BIN), "--root", str(target)],):
                 subprocess.run(command + ["validate", "--scope", "package"],
                                cwd=self.root, check=True, capture_output=True)
-        self.assertIn("1.0.0", subprocess.check_output(
-            [self.root / CORE.name / "bin/reinsly", "--version"], cwd=self.root, text=True))
+        self.assertEqual(json.loads((CORE / "plugin.json").read_text())["version"],
+                         subprocess.check_output([self.root / CORE.name / "bin/reinsly", "--version"],
+                                                 cwd=self.root, text=True).strip())
 
     def test_catalog(self):
         from reinsly.validation import validate_package
@@ -39,9 +40,24 @@ class Packages(Sandbox):
         shutil.copytree(ROOT / "plugins", self.root / "plugins")
         file = self.root / "plugins/reinsly/plugin.json"
         meta = json.loads(file.read_text())
-        for field, value in [("version", "1.1.0"), ("skills", "./bad")]:
+        alternate = str(int(meta["version"].split(".")[0]) + 1) + ".0.0"
+        for field, value in [("version", alternate), ("skills", "./bad")]:
             file.write_text(json.dumps({**meta, field: value}))
             self.assertTrue(validate_package(self.root))
+
+    def test_shared_owners_and_adapter_drift(self):
+        from reinsly.validation import validate_package
+        for source in (CORE, APPLE):
+            copy = shutil.copytree(source, self.root / source.name)
+            skill = next(copy.glob("skills/*/SKILL.md"))
+            original = skill.read_text()
+            for replacement in ("", "](../../references/boundaries.md)" * 2):
+                skill.write_text(original.replace("](../../references/boundaries.md)", replacement))
+                self.assertTrue(validate_package(copy))
+            skill.write_text(original)
+        adapter = self.root / CORE.name / "adapters/context-mode.toml"
+        adapter.write_text(adapter.read_text().replace("ctx_execute", "ctx_index"))
+        self.assertTrue(validate_package(self.root / CORE.name))
 
     def test_broken_runtime(self):
         from reinsly.validation import validate_package

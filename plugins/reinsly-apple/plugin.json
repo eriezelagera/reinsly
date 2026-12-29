@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "reinsly-apple",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Apple development workflows for building, testing and reviewing native apps."
 }

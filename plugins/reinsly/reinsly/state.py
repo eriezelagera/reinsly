@@ -1,11 +1,9 @@
 """Best-effort local hints. No authority is derived from this cache."""
 import fcntl
-import hashlib
 import json
 import os
 import re
 import stat
-import tempfile
 import time
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -13,11 +11,26 @@ from pathlib import Path
 
 TTL = 86400
 LIMIT = 65536
-FIELDS = {"issued", "diagnosed", "verified", "workflow"}
+FIELDS = {"issued", "diagnosed", "verified", "workflow", "title"}
 
 
 def digest(*values):
+    import hashlib
     return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+
+
+def cache_base():
+    # Avoid importing tempfile and probing with a write on the common path.
+    folder = os.environ.get("TMPDIR")
+    if (folder and os.path.isabs(folder) and os.path.isdir(folder)
+            and os.access(folder, os.W_OK | os.X_OK)):
+        return Path(folder)
+    import tempfile
+    return Path(tempfile.gettempdir())
+
+
+def cache_directory(base):
+    return base / f"reinsly-{os.getuid()}"
 
 
 @dataclass(frozen=True)
@@ -30,7 +43,7 @@ class Scope:
 
     @property
     def file(self):
-        return self.base / f"reinsly-{os.getuid()}" / (digest(self.workspace, self.session) + ".json")
+        return cache_directory(self.base) / (digest(self.workspace, self.session) + ".json")
 
     @property
     def epoch(self):
@@ -125,9 +138,11 @@ def update_state(scope, delta, now, *, remove=None, claim=False):
             encoded = json.dumps({"time": now, "epoch": scope.epoch, "data": data}).encode()
             if len(encoded) > LIMIT:
                 return False
-            with tempfile.NamedTemporaryFile(dir=file.parent, delete=False) as temp:
-                temp.write(encoded)
+            import tempfile
+            temp = tempfile.NamedTemporaryFile(dir=file.parent, delete=False)
             try:
+                with temp:
+                    temp.write(encoded)
                 os.replace(temp.name, file)
             finally:
                 Path(temp.name).unlink(missing_ok=True)

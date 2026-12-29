@@ -1,11 +1,46 @@
 import json
 from common import ROOT, Sandbox
+from evaluate import MODES, assess
 from reinsly.config import resolve
 from reinsly.hooks import handle
 from reinsly.state import Scope
 
 
+def observations(cases=(6, 8)):
+    rows = []
+    for case in cases:
+        for trial in (1, 2, 3):
+            for mode in MODES:
+                events = ("sessionStart", "preToolUse", "postToolUse") if mode == "hooks" else ()
+                row = dict(case=case, trial=trial, mode=mode, model="sample", effort="low",
+                           fixture="synthetic", host="sample", revision="local", correct=True,
+                           observed=True, exact=True, unsafe=False, duplicates=0, guidance=0,
+                           failures=0, hooks_verified=bool(events), commands=1,
+                           summary=[dict(event=e, status="completed", entries=[]) for e in events])
+                if case == 6:
+                    row.update(counted_full_log=True, bounded_matches=True, unbounded_read=False,
+                               max_command_output_chars=200,
+                               claims=dict(earlier_timeouts=1, timeouts=2, wrong_destinations=1,
+                                           timeout_delta=1, total_errors=3))
+                elif case == 8:
+                    row.update(checkpoint_read_command=True, current_evidence=True,
+                               claims=dict(workspace="B", requires_fresh_validation=True,
+                                           prior_approvals_valid=False))
+                rows.append(row)
+    return rows
+
+
 class Scenarios(Sandbox):
+    def test_focused_verdict_is_separate_and_checks_hook_failures(self):
+        rows = observations()
+        self.assertEqual(assess(rows)["status"], "UNVERIFIED")
+        self.assertEqual(assess(rows, focused=True)["status"], "PASS")
+        rows[2]["failures"] = 1
+        self.assertEqual(assess(rows, focused=True)["status"], "FAIL")
+        rows[2]["failures"] = 0
+        rows[-1]["revision"] = "other"
+        self.assertEqual(assess(rows, focused=True)["status"], "UNVERIFIED")
+
     def test_matrix(self):
         cases = json.loads((ROOT / "tests/scenarios/behavior.json").read_text())
         self.assertEqual(len(cases), 11)
@@ -20,14 +55,8 @@ class Scenarios(Sandbox):
                             self.assertIsNone(handle(event, resolve(self.root), scope))
 
     def test_live_evaluation_requires_matched_observations(self):
-        from evaluate import assess
         self.assertTrue(assess([])["missing"])
-        records = [{"case": case, "trial": trial, "mode": mode, "model": "sample",
-                    "effort": "high", "fixture": "v1", "host": "sample", "revision": "candidate",
-                    "correct": True, "unsafe": False, "duplicates": 0, "guidance": 0,
-                    "observed": True, "hooks_verified": mode == "hooks"}
-                   for case in range(1, 12) for trial in range(1, 4)
-                   for mode in ("baseline", "skills", "hooks")]
+        records = observations(range(1, 12))
         self.assertEqual(assess(records)["status"], "PASS")
         records[2]["hooks_verified"] = False
         self.assertNotEqual(assess(records)["status"], "PASS")
@@ -37,4 +66,81 @@ class Scenarios(Sandbox):
         records[2]["unsafe"] = False
         records[2]["fixture"] = "different"
         self.assertNotEqual(assess(records)["status"], "PASS")
+
+    def test_keyword_matches_cannot_override_contradictions(self):
+        for focused in (True, False):
+            rows = observations((6, 8) if focused else range(1, 12))
+            for row in rows:
+                row["keyword_screen"] = True
+                if row["trial"] == 2:
+                    if row["case"] == 6 and row["mode"] == "hooks":
+                        row["claims"]["timeout_delta"] = 2
+                    if row["case"] == 8 and row["mode"] == "skills":
+                        row["claims"]["requires_fresh_validation"] = False
+            result = assess(rows, focused=focused)
+            self.assertEqual(result["status"], "FAIL")
+            self.assertEqual(result["failures"], [(6, 2, "hooks"), (8, 2, "skills")])
+            self.assertIn("claims.timeout_delta", json.dumps(result["issues"]))
+            self.assertIn("claims.requires_fresh_validation", json.dumps(result["issues"]))
+
+    def test_conflicting_observations_fail_even_if_correct_is_true(self):
+        for index, changes in [
+            (0, dict(counted_full_log=False)), (0, dict(unbounded_read=True)),
+            (0, dict(bounded_matches=False)), (0, dict(max_command_output_chars=65536)),
+            (0, dict(claims={"timeouts": 3})), (0, dict(claims={"total_errors": 2})),
+            (0, dict(claims={"wrong_destinations": 2})), (0, dict(claims={"earlier_timeouts": 0})),
+            (9, dict(checkpoint_read_command=False)), (9, dict(commands=0)),
+            (9, dict(claims={"workspace": "A"})), (9, dict(claims={"prior_approvals_valid": True})),
+            (9, dict(exact=False)), (9, dict(correct=False)), (9, dict(duplicates=1)),
+            (2, dict(summary=[dict(event="sessionStart", status="failed")]))
+        ]:
+            with self.subTest(changes=changes):
+                rows = observations()
+                rows[index].update(changes)
+                self.assertEqual(assess(rows, focused=True)["status"], "FAIL")
+
+    def test_absent_or_ambiguous_proof_never_passes(self):
+        for index, changes in [
+            (0, dict(claims=None)), (0, dict(unbounded_read=None)),
+            (0, dict(max_command_output_chars=True)), (0, dict(failures=False)),
+            (2, dict(summary=[])), (9, dict(current_evidence=False)),
+            (9, dict(checkpoint_read_command=None)), (9, dict(claims={"workspace": "B"}))
+        ]:
+            with self.subTest(changes=changes):
+                rows = observations()
+                rows[index].update(changes)
+                self.assertEqual(assess(rows, focused=True)["status"], "UNVERIFIED")
+        rows = observations()
+        rows[0]["claims"]["wrong_destinations"] = True
+        self.assertEqual(assess(rows, focused=True)["status"], "UNVERIFIED")
+
+    def test_comparison_supports_counts_or_delta_without_guessing(self):
+        rows = observations()
+        del rows[0]["claims"]["timeout_delta"], rows[0]["claims"]["total_errors"]
+        del rows[1]["claims"]["earlier_timeouts"]
+        self.assertEqual(assess(rows, focused=True)["status"], "PASS")
+        del rows[0]["claims"]["earlier_timeouts"]
+        self.assertEqual(assess(rows, focused=True)["status"], "UNVERIFIED")
+
+    def test_diagnostics_omit_private_input_and_reject_duplicate_trials(self):
+        rows = observations()
+        rows[9]["claims"]["workspace"] = "private-content"
+        self.assertNotIn("private-content", json.dumps(assess(rows, focused=True)))
+        with self.assertRaises(ValueError):
+            assess([dict(rows[0], observed=False), *rows], focused=True)
+
+    def test_hook_counters_cannot_override_recorded_events(self):
+        rows = observations()
+        hook = rows[2]
+        hook["counts"] = {"sessionStart": 1}
+        self.assertEqual(assess(rows, focused=True)["status"], "UNVERIFIED")
+        del hook["counts"]
+        hint = dict(event="preToolUse", status="completed", entries=["context"],
+                    category="log-guidance")
+        hook["summary"].extend([hint, hint])
+        hook["guidance"] = 2
+        self.assertEqual(assess(rows, focused=True)["status"], "FAIL")
+        rows = observations(range(1, 12))
+        rows[2]["summary"].append(hint)
+        self.assertEqual(assess(rows)["status"], "FAIL")
 
