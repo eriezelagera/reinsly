@@ -16,11 +16,18 @@ The examples use the package launcher. Installation does not imply a global comm
 
 ## Using the tools
 
+For shared delivery defaults, explicitly select `reinsly:prepare-delivery` in Codex or ask for it by name.
+
+> Use the reinsly:prepare-delivery skill to draft a commit subject and PR title for the single change in change.md. Check the exact pair. Draft only.
+
+Use the project's own delivery skill and checker where provided. The [pair check](plugins/reinsly/references/git-naming.md) also works offline without a Codex turn.
+
 Use the absolute path to the bundled launcher in a consumer workspace. Pass `--root PATH` before the subcommand to set an explicit project root.
 
 | Task | Command |
 |---|---|
 | Inspect inherited settings | `reinsly explain` |
+| Check shared commit and PR title defaults for one change | `reinsly check-name-pair --single-change -- "$subject" "$title"` |
 | Trace one preference | `reinsly explain communication.summary` |
 | Show explicit project overrides | `reinsly explain --overrides --json` |
 | Check local readiness | `reinsly doctor` |
@@ -28,6 +35,8 @@ Use the absolute path to the bundled launcher in a consumer workspace. Pass `--r
 | Update an opted-in task title | `reinsly session-title "Review log comparison"` |
 | Watch an existing job | `reinsly monitor --timeout 600 --interval 5 --check /absolute/path/to/status` |
 | Check project invariants | `reinsly validate --scope project` |
+
+The pair command checks both strings against the [shared naming defaults](plugins/reinsly/references/git-naming.md). Only `--single-change` compares their exact wording. Project acceptance, meaning and saved-value checks remain separate.
 
 The log comparison streams a stable UTF-8 file with `ERROR CODE` or `ERROR error_type=CODE` lines. It returns uppercase code counts, the selected current and previous counts, and a signed delta. Unsupported error lines, more than 128 codes, lines over 64 KiB and changes during the scan stop the comparison without printing raw content.
 

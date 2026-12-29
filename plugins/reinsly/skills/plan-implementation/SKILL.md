@@ -1,6 +1,6 @@
 ---
 name: plan-implementation
-description: Plan a change, migration or investigation before editing. Skip when the user requested execution of an existing plan.
+description: Use for implementation plans, migration plans and investigation planning before edits. Prefer the project's planning skill when applicable. Skip requests to execute an existing plan or discuss whether to release.
 ---
 
 # plan implementation

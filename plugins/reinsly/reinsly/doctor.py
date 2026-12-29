@@ -6,11 +6,11 @@ import tempfile
 from pathlib import Path
 
 from . import PACKAGE
-from .capabilities import Observation, select
+from .capabilities import Observation, adapters, select
 from .config import CAPS
 from .validation import validate_package
 
-EXIT = {"READY": 0, "DEGRADED": 1, "BLOCKED": 2}
+EXIT = {"READY": 0, "SKIPPED": 0, "DEGRADED": 1, "BLOCKED": 2}
 
 
 def observe(deep=False, *, config=None, scope="all"):
@@ -59,10 +59,12 @@ def diagnose(scope, observations, deep=False, *, config):
         add("package", "invalid" if errors else "valid",
             errors[0] if errors else "Local package checked", True, not errors)
         matched = observations.get("payload_matches")
-        add("installed", "unknown" if not installed else installed,
-            "Compare installed payload and requested version",
-            (bool(installed) and installed != version) or matched is False,
-            installed == version and matched is True)
+        if (installed and installed != version) or matched is False:
+            add("installed", "invalid", "Installed version or payload differs from the requested package", True)
+        elif installed == version and matched is True:
+            add("installed", "valid", "Installed version and payload match", ready=True)
+        else:
+            add("installed", "unknown", "Installed version and payload have not both been verified")
         if "apple" in config.sources:
             extension = observations.get("apple_version")
             add("apple_extension", extension or "unknown",
@@ -75,11 +77,13 @@ def diagnose(scope, observations, deep=False, *, config):
         verified = (hook.get("registered") is True and hook.get("enabled") is True
                     and hook.get("trusted") is True and hook.get("delivered") is True
                     and not hook.get("duplicate") and not hook.get("changed"))
-        state = "operational" if verified else "unknown"
-        if not enabled and not required:
-            state = "skipped"
-        add("hooks", state, "Inspect trust, duplicate registrations and delivery in the active host",
-            required, verified and enabled)
+        if not enabled:
+            add("hooks", "disabled" if required else "skipped",
+                "Hooks disabled by project configuration", required)
+        else:
+            add("hooks", "operational" if verified else "unknown",
+                "Host delivery verified" if verified else "Verify registration, trust and delivery in the active host",
+                required, verified)
         checks[-1].update({k: hook.get(k) for k in ("registered", "enabled", "trusted", "delivered", "duplicate", "changed")})
     for cap in CAPS:
         if scope not in ("all", cap):
@@ -89,9 +93,26 @@ def diagnose(scope, observations, deep=False, *, config):
         add(cap, route.status, route.reason, mode == "required", route.status == "operational")
         checks[-1]["provider"] = route.provider
         if cap == "context":
-            checks[-1]["optional_operations"] = list(route.optional_operations)
-    status = max(("READY", *(c["status"] for c in checks if c["status"] != "SKIPPED")), key=EXIT.get)
+            check = checks[-1]
+            spec = adapters()[cap]
+            provider = route.provider or config.get("tools.context.provider", spec["provider"])
+            observation = observations.get(provider)
+            check.update(optional_operations=list(route.optional_operations), source="unknown")
+            if mode == "disabled":
+                check["source"] = "policy"
+            elif route.status == "operational":
+                check.update(source="operation", reason="Active workspace operation verified")
+            elif isinstance(observation, Observation) and observation.operations is not None:
+                missing = sorted(set(spec["operations"]).difference(observation.operations))
+                check["source"] = "inventory"
+                if missing:
+                    check["reason"] = "Supplied inventory lacks " + ", ".join(missing)
+                elif route.status == "available":
+                    check["reason"] = "Supplied inventory only. Live operation unverified."
+    status = max((c["status"] for c in checks if c["status"] != "SKIPPED"), key=EXIT.get, default="SKIPPED")
     return dict(schema_version=1, status=status, checks=checks, deep=deep,
+                blocked=[c["name"] for c in checks if c["status"] == "BLOCKED"],
+                degraded=[c["name"] for c in checks if c["status"] == "DEGRADED"],
                 requested_version=version, installed_version=installed)
 
 
@@ -99,4 +120,9 @@ def render_health(report):
     rows = [f'{c["name"]:16} {c["status"]:10} {c["evidence"]}  {c["reason"]}'
             + (" · exposed " + ", ".join(c["optional_operations"]) if c.get("optional_operations") else "")
             for c in report["checks"]]
-    return "\n".join([f'Reinsly {report["requested_version"]} · {report["status"]}', *rows])
+    header = f'Reinsly {report["requested_version"]} · {report["status"]}'
+    if report["status"] == "DEGRADED":
+        header += " · No blocking checks. Evidence incomplete for " + ", ".join(report["degraded"]) + "."
+    elif report["status"] == "BLOCKED":
+        header += " · Blocked by " + ", ".join(report["blocked"]) + "."
+    return "\n".join([header, *rows])
