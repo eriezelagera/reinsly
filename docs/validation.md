@@ -18,6 +18,29 @@ For strict validation supply `--candidate ID --evidence FILE` where FILE is a tr
 
 A standalone process cannot infer active MCP exposure, delivery or trust from a manifest. Missing operational proof for a required route keeps validation blocked. `doctor` returns 0 for ready, 1 for degraded, 2 for blocked and 3 for configuration errors. A skipped check does not imply success. Use direct host evidence to resolve unknowns. Never repeatedly retry to make a check green.
 
+## Local tools
+
+Use Python 3.11 or later. The examples use `reinsly` as shorthand for the bundled `plugins/reinsly/bin/reinsly` launcher. Installation does not add a global command. From another repository, use the absolute launcher path. Pass `--root PATH` before the subcommand to select a different project.
+
+| Task | Command |
+|---|---|
+| Inspect inherited settings | `reinsly explain` |
+| Trace one preference | `reinsly explain communication.summary` |
+| Show project overrides | `reinsly explain --overrides --json` |
+| Check local readiness | `reinsly doctor` |
+| Check project invariants | `reinsly validate --scope project` |
+| Check a commit subject | `reinsly check-name commit "$subject"` |
+| Check a PR title | `reinsly check-name pr-title "$title"` |
+| Compare error counts with a previous run | `reinsly compare-log-errors application.log --type TIMEOUT --previous 4` |
+| Update an [opted-in task title](configuration.md#optional-task-titles) | `reinsly session-title "Review log comparison"` |
+| Watch an existing job | `reinsly monitor --timeout 600 --interval 5 --check /absolute/path/to/status` |
+
+**Naming.** Use the project’s checker first. For [shared defaults](../plugins/reinsly/references/git-naming.md), check each name separately. For a single change, compare the PR title with the reviewed subject using `reinsly check-name pr-title "$subject" --actual "$title"`. Review meaning, project acceptance and saved values separately.
+
+**Log comparison.** In this example, the previous run had four timeouts. The command streams a stable UTF-8 file with `ERROR CODE` or `ERROR error_type=CODE` lines. It reports counts by uppercase code and the selected code’s previous count, current count and signed change. Unsupported error lines, more than 128 distinct codes, lines over 64 KiB or changes during the scan stop the comparison without printing raw content.
+
+**Monitoring.** The example polls every five seconds for up to ten minutes. Supply a trusted, read-only status script after `--check`, followed by its arguments. A probe exit of 75 means pending, 0 means complete and other exits stop the monitor as failures. The monitor suppresses probe output, cleans up per-check scratch space and returns 124 on timeout. It never starts the underlying job. Keep secrets out of arguments.
+
 ## Hook boundaries
 
 Core registers three synchronous events. Handler input is capped at 128 KiB, timeout at one second. Events outside supported shapes are ignored. Review the exact installed commands and trust status in the host. Do not bypass trust. Hook delivery can vary by host. No Stop, permission, prompt, telemetry or compaction handler is registered.
