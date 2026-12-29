@@ -55,9 +55,18 @@ class State(Sandbox):
     def test_concurrent(self):
         a = self.scope()
         with ThreadPoolExecutor(max_workers=4) as pool:
-            list(pool.map(lambda i: update_state(a, {"issued": [f"case{i}"]}, 10), range(12)))
+            results = list(pool.map(lambda i: update_state(a, {"issued": [f"case{i}"]}, 10), range(12)))
+        self.assertTrue(all(results), results)
         self.assertEqual(len(load_state(a, 12)["issued"]), 12)
         self.assertLess(len(json.dumps(load_state(a, 12))), 65536)
+
+    def test_external_contention_still_stops_at_deadline(self):
+        scope = self.scope()
+        with patch("fcntl.flock", side_effect=BlockingIOError), \
+                patch("time.monotonic", side_effect=[0, 0.081]):
+            self.assertFalse(update_state(scope, {"issued": ["blocked"]}, 1))
+        self.assertFalse(scope.file.exists())
+        self.assertTrue(update_state(scope, {"issued": ["next"]}, 2))
 
     def test_stale_writer_preserves_newer_state(self):
         a = self.scope()

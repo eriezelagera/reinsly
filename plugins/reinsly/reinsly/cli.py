@@ -20,6 +20,9 @@ def main(argv) -> int:
     commands = parser.add_subparsers(dest="action", required=True)
     title = commands.add_parser("session-title", help="Update the active Codex task title when enabled")
     title.add_argument("task")
+    limit = commands.add_parser("session-limit", help="Check or explicitly enable a session deadline")
+    limit.add_argument("operation", choices=("enable", "status", "disable"))
+    limit.add_argument("--json", action="store_true")
     compare_log = commands.add_parser("compare-log-errors", help="Count ERROR codes and compute a signed change")
     compare_log.add_argument("log", type=Path)
     compare_log.add_argument("--type", required=True)
@@ -36,11 +39,17 @@ def main(argv) -> int:
     pair.add_argument("commit")
     pair.add_argument("pr_title")
     pair.add_argument("--single-change", action="store_true", help="Also require identical wording")
+    size = commands.add_parser("change-size", help="Count production additions and deletions")
+    size.add_argument("--base", required=True)
+    size.add_argument("--head")
+    size.add_argument("--json", action="store_true")
     show = commands.add_parser("explain")
     show.add_argument("key", nargs="?")
+    show.add_argument("--risk")
     show.add_argument("--overrides", action="store_true")
     show.add_argument("--json", action="store_true")
     health = commands.add_parser("doctor")
+    health.add_argument("--tool-inventory", action="append", nargs="+", default=[])
     health.add_argument("--context-tools", nargs="+", metavar="NAME",
                         help="Reported provider ID followed by operations visible in the active workspace")
     for flag in ("--hooks", "--deep", "--json"):
@@ -49,8 +58,17 @@ def main(argv) -> int:
     validate.add_argument("--scope", choices=("package", "project"), default="package")
     validate.add_argument("--evidence", type=Path)
     validate.add_argument("--candidate")
+    validate.add_argument("--phase", choices=("preflight", "postflight"))
+    validate.add_argument("--require-session-limit", action="store_true")
+    validate.add_argument("--risk")
+    validate.add_argument("--scope-id")
+    validate.add_argument("--base")
+    validate.add_argument("--json", action="store_true")
     validate.add_argument("--deep", action="store_true", help="Probe required local routes")
     args = parser.parse_args(argv)
+    if (args.action == "validate" and args.scope != "project"
+            and any((args.phase, args.risk, args.base, args.scope_id, args.json, args.require_session_limit))):
+        parser.error("Governance options require --scope project")
     if args.action == "compare-log-errors":
         from .log_compare import compare
         try:
@@ -67,17 +85,37 @@ def main(argv) -> int:
             parser.error("Invalid monitor settings or inaccessible check")
         print({0: "Check completed", 1: "Check failed", 124: "Check still unverified at time limit"}[status])
         return status
-    if args.action in ("check-name", "check-name-pair"):
-        if args.action == "check-name-pair":
-            issues = validate_name_pair(args.commit, args.pr_title, single_change=args.single_change)
-        else:
-            issues = validate_name(args.kind, args.value, args.actual)
-        print("\n".join(issues) or "Shared naming syntax passed. Project acceptance unverified.")
-        return 2 if issues else 0
     root = args.root.resolve() if args.root else project_root(Path.cwd())
-    if args.action in ("explain", "doctor", "session-title") or args.scope == "project":
+    if args.action != "validate" or args.scope == "project":
         try:
             config = resolve(root, read(args.personal) if args.personal else None)
+            if args.action in ("check-name", "check-name-pair"):
+                suffix = config.get("naming.suffix")
+                if args.action == "check-name-pair":
+                    issues = validate_name_pair(args.commit, args.pr_title, suffix=suffix,
+                                                single_change=args.single_change)
+                else:
+                    issues = validate_name(args.kind, args.value, args.actual, suffix=suffix)
+                print("\n".join(issues) or "Shared naming syntax passed. Project acceptance unverified.")
+                return 2 if issues else 0
+            if args.action == "change-size":
+                from .size import count
+                try:
+                    report = count(config, args.base, args.head)
+                    line = ("{status} {total}/{reference} (+{added} -{deleted}, "
+                            "{uncounted} uncounted)").format(**report)
+                except (ValueError, OSError, RecursionError):
+                    line = "Change size unavailable. Check scope, revisions and working tree."
+                    report = dict(status="BLOCKED", reason=line)
+                print(json.dumps(report) if args.json else line)
+                return 0 if report["status"] == "COMPLETE" else 2
+            if args.action == "session-limit":
+                from .session_limit import run_limit
+                report = run_limit(root, config, args.operation)
+                status = report["status"]
+                print(json.dumps(report) if args.json else
+                      "Session limit " + status + (". Prepare a handoff." if status == "due" else ""))
+                return 2 if status in ("due", "unknown") else 0
             if args.action == "session-title":
                 from .session_title import rename
                 try:
@@ -88,12 +126,20 @@ def main(argv) -> int:
                 print("Session title " + status)
                 return 0
             if args.action == "validate":
-                from .validation import validate_project
-                issues = validate_project(config, args.candidate, args.evidence, deep=args.deep)
-                print("\n".join(issues) or "Project checks passed within supplied scope")
-                return 2 if issues else 0
+                from .validation import project_report
+                report = project_report(config, args.candidate, args.evidence, deep=args.deep,
+                                        phase=args.phase, risk=args.risk, base=args.base, scope_id=args.scope_id,
+                                        require_session_limit=args.require_session_limit)
+                lines = report["issues"] + ["Advisory: " + warning for warning in report["warnings"]]
+                if "handoff" in report:
+                    lines.append(report["handoff"]["text"])
+                print(json.dumps(report) if args.json else
+                      "\n".join(lines) or "Project checks passed within supplied scope")
+                return 2 if report["issues"] else 0
             if args.action == "doctor":
-                from .doctor import diagnose, observe, render_health, EXIT
+                from .doctor import diagnose, observe, render_health, inventories, EXIT
+                if args.hooks and args.tool_inventory:
+                    raise ConfigError("Tool inventory requires a full diagnosis")
                 observations = {} if args.hooks else observe(args.deep, config=config)
                 if args.context_tools:
                     from .capabilities import Observation
@@ -104,10 +150,11 @@ def main(argv) -> int:
                             or provider in observations and provider != "context-mode"):
                         raise ConfigError("Expected active context provider and operations for a full diagnosis")
                     observations[provider] = Observation("available", tuple(operations))
+                inventories(config, observations, args.tool_inventory)
                 report = diagnose("hooks" if args.hooks else "all", observations, args.deep, config=config)
                 print(json.dumps(report) if args.json else render_health(report))
                 return EXIT[report["status"]]
-            report = explain(config, args.key, args.overrides)
+            report = explain(config, args.key, args.overrides, args.risk)
             print(json.dumps(report) if args.json else render(report))
             return 0
         except ConfigError as error:

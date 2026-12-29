@@ -2,13 +2,13 @@
 import json
 import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
 from . import PACKAGE
-from .capabilities import Observation, adapters, select
-from .config import CAPS
+from .capabilities import Observation, adapters, observation_for, select
+from .config import ConfigError, identifier
 from .validation import validate_package
+from .scratch import private_directory
 
 EXIT = {"READY": 0, "SKIPPED": 0, "DEGRADED": 1, "BLOCKED": 2}
 
@@ -30,9 +30,10 @@ def observe(deep=False, *, config=None, scope="all"):
                 and Path(path).parent in (Path("/opt/homebrew/bin"), Path("/usr/local/bin"))):
             try:
                 args = ["grep", "Alpha"] if tool == "rtk" else ["# Alpha"]
-                with tempfile.TemporaryDirectory() as temp:
+                with private_directory("probe") as temp:
                     probe = subprocess.run([path, *args], cwd=temp, timeout=2, text=True,
-                                           env={"HOME": temp, "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"},
+                                           env={"HOME": "/dev/null", "TMPDIR": temp,
+                                                "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"},
                                            input="# Alpha\nmatch\n# Beta\nignored\n",
                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
                 status = ("operational" if not probe.returncode and "Alpha" in probe.stdout
@@ -41,6 +42,18 @@ def observe(deep=False, *, config=None, scope="all"):
                 status = "unknown"
         result[tool] = Observation(status)
     return result
+
+
+def inventories(config, observations, entries):
+    for entry in entries:
+        if len(entry) < 3:
+            raise ConfigError("Expected capability, provider and operations")
+        cap, provider, *ops = entry
+        spec = config.local.get(cap)
+        if (not spec or provider != spec["provider"] or provider in observations
+                or len(ops) > 256 or not all(map(identifier, ops)) or len(set(ops)) != len(ops)):
+            raise ConfigError("Invalid or duplicate project tool inventory")
+        observations[provider] = Observation("available", tuple(ops))
 
 
 def diagnose(scope, observations, deep=False, *, config):
@@ -85,24 +98,24 @@ def diagnose(scope, observations, deep=False, *, config):
                 "Host delivery verified" if verified else "Verify registration, trust and delivery in the active host",
                 required, verified)
         checks[-1].update({k: hook.get(k) for k in ("registered", "enabled", "trusted", "delivered", "duplicate", "changed")})
-    for cap in CAPS:
+    for cap in config.capabilities:
         if scope not in ("all", cap):
             continue
         route = select(cap, config, observations)
         mode = config.get(f"tools.{cap}.mode")
         add(cap, route.status, route.reason, mode == "required", route.status == "operational")
         checks[-1]["provider"] = route.provider
-        if cap == "context":
+        if cap == "context" or cap in config.local:
             check = checks[-1]
-            spec = adapters()[cap]
-            provider = route.provider or config.get("tools.context.provider", spec["provider"])
-            observation = observations.get(provider)
+            spec = config.local.get(cap) or adapters()[cap]
+            provider = route.provider or config.get(f"tools.{cap}.provider", spec["provider"])
+            observation = observation_for(observations, provider)
             check.update(optional_operations=list(route.optional_operations), source="unknown")
             if mode == "disabled":
                 check["source"] = "policy"
             elif route.status == "operational":
                 check.update(source="operation", reason="Active workspace operation verified")
-            elif isinstance(observation, Observation) and observation.operations is not None:
+            elif observation.operations is not None:
                 missing = sorted(set(spec["operations"]).difference(observation.operations))
                 check["source"] = "inventory"
                 if missing:

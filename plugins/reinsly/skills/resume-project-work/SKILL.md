@@ -5,7 +5,7 @@ description: Resume a task after a fork, project switch, handoff or compaction. 
 
 # Resume project work
 
-Follow [project and evidence boundaries](../../references/boundaries.md).
+Follow [project and evidence boundaries](../../references/boundaries.md). If this session opted into a deadline, check `session-limit status`. Preserve the original clock across compaction and prepare a handoff when due.
 
 1. Identify the active workspace. Read its applicable instructions and the current checkpoint or task file they designate before answering. Read-only access permits inspection. Stay within the current workspace.
 2. Compare the current revision, local edits, outstanding validation and authorization with the handoff. Treat prior decisions and approvals as historical. Use `ctx_resume` only as a hint when the approved provider owns continuity. Skip it if continuity was already supplied.

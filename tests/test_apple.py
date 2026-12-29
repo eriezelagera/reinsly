@@ -13,6 +13,13 @@ class Apple(Sandbox):
                 self.assertIn(term, text)
         self.assertFalse((APPLE / "hooks").exists())
 
+    def test_optional_ui_observation(self):
+        text = (APPLE / "references/boundaries.md").read_text()
+        for name in ("Peekaboo", "inspect_ui", "local_ui", "exact app", "permission"):
+            self.assertIn(name, text)
+        for skill in ("debug-apple-runtime", "validate-apple-platforms"):
+            self.assertIn("Peekaboo", (APPLE / "skills" / skill / "SKILL.md").read_text())
+
     def test_optional_extension(self):
         self.assertFalse(validate_package(CORE))
         self.assertFalse(validate_package(APPLE))

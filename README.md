@@ -61,6 +61,10 @@ Two repositories can share a delivery workflow and require different PR titles o
 | [Optional hooks](docs/validation.md#hook-boundaries) | Get guidance on large log reads or a diagnostic after a recognized tool failure. |
 | [Local checks](docs/validation.md#local-tools) | Trace a setting to its source, check available tools or validate proposed names without starting a Codex turn. |
 
+### Delegate a check
+
+With [optional project settings](docs/configuration.md#project-checks), choose review requirements by risk, count production changes, validate a team’s naming suffix or describe another tool. Use `explain --risk high` for a configured level to see which checks apply before and after edits. [Evidence checks](docs/validation.md#project-evidence) distinguish supplied results from independent verification. Your project keeps its existing safety and approval gates.
+
 ## Try the local tools
 
 From the Reinsly checkout, you can inspect the defaults before installing anything.

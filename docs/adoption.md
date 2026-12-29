@@ -1,5 +1,7 @@
 # Private adoption and rollback
 
+Upgrade to 1.3 before adding new configuration keys. Compare effective policy, project vetoes and actual installed identities in a disposable environment first. Use advisory mode before requiring checks. Restore compatible project settings **before** downgrading to an earlier release. Earlier readers reject unknown keys.
+
 Use the two packages together at one reviewed version, or core alone. The local catalog is `.agents/plugins/marketplace.json`. Read the [native packaging guidance](https://developers.openai.com/plugins/build/plugins) and [hook contracts](https://learn.chatgpt.com/docs/hooks) for the target surface. Hook availability and cache layout may vary.
 
 1. Record current marketplace, effective plugin versions, local constraints, config and existing hook owners. Preserve the previous verified pair and project settings. Confirm permissions before changing anything.

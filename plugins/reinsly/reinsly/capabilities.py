@@ -14,6 +14,18 @@ class Observation:
     aligned: bool = True
 
 
+def observation_for(observations, provider):
+    """Treat malformed or unaligned host evidence as unknown for both routing and reporting."""
+    obs = observations.get(provider)
+    if not isinstance(obs, Observation) or obs.aligned is not True:
+        return Observation()
+    ops = obs.operations
+    if ops is not None and (not isinstance(ops, tuple) or not all(map(identifier, ops))
+                            or len(ops) != len(set(ops))):
+        return Observation()
+    return obs
+
+
 @dataclass(frozen=True)
 class Route:
     provider: str | None
@@ -46,18 +58,18 @@ def load_adapters(package):
 
 
 def select(capability, policy, observations) -> Route:
-    spec = adapters()[capability]
+    spec = policy.local.get(capability) or adapters()[capability]
     key = f"tools.{capability}."
     mode = policy.get(key + "mode")
     if mode == "disabled":
         return Route(None, "skipped", (), "Disabled by policy")
     primary = policy.get(key + "provider", spec["provider"])
-    alternatives = () if mode == "required" else tuple(policy.get(key + "fallback"))
+    alternatives = () if mode == "required" else tuple(policy.get(key + "fallback", ()))
     for provider in (primary, *alternatives):
-        obs = observations.get(provider, Observation())
-        if not obs.aligned or obs.status not in ("available", "operational"):
+        obs = observation_for(observations, provider)
+        if obs.status not in ("available", "operational"):
             continue
-        if capability == "context" and not set(spec["operations"]).issubset(obs.operations or ()):
+        if (capability == "context" or capability in policy.local) and not set(spec["operations"]).issubset(obs.operations or ()):
             continue
         if provider != primary or provider in ("ast-grep", "text-search"):
             if mode == "required":

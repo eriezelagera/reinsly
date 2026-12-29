@@ -3,12 +3,13 @@ import os
 from pathlib import Path
 import signal
 import subprocess
-import tempfile
 import time
+
+from .scratch import private_directory
 
 
 def probe(command, remaining):
-    with tempfile.TemporaryDirectory(prefix="reinsly-check-") as scratch:
+    with private_directory("check") as scratch:
         env = dict(os.environ, TMPDIR=scratch, TEMP=scratch, TMP=scratch)
         with subprocess.Popen(command, env=env, start_new_session=True,
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,

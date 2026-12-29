@@ -4,6 +4,7 @@ import json
 import os
 import re
 import stat
+import threading
 import time
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -12,6 +13,14 @@ from pathlib import Path
 TTL = 86400
 LIMIT = 65536
 FIELDS = {"issued", "diagnosed", "verified", "workflow", "title"}
+
+
+def unique_fields(pairs):
+    """Reject ambiguous JSON objects in phase evidence and session deadlines."""
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate record field")
+    return result
 
 
 def digest(*values):
@@ -57,8 +66,24 @@ def _safe(info, directory=False):
             and (directory or info.st_nlink == 1))
 
 
+# A process normally shares one cache lock file. Let local writers sleep on
+# a mutex instead of racing each other for the short cross-process deadline.
+_local_writer = threading.Lock()
+
+
 @contextmanager
 def _locked(scope):
+    if not _local_writer.acquire(timeout=0.5):
+        raise BlockingIOError("Busy local writer")
+    try:
+        with _file_lock(scope):
+            yield
+    finally:
+        _local_writer.release()
+
+
+@contextmanager
+def _file_lock(scope):
     if not (scope.session and scope.workspace):
         raise OSError("Missing scope")
     folder = scope.file.parent
@@ -138,17 +163,27 @@ def update_state(scope, delta, now, *, remove=None, claim=False):
             encoded = json.dumps({"time": now, "epoch": scope.epoch, "data": data}).encode()
             if len(encoded) > LIMIT:
                 return False
-            import tempfile
-            temp = tempfile.NamedTemporaryFile(dir=file.parent, delete=False)
-            try:
-                with temp:
-                    temp.write(encoded)
-                os.replace(temp.name, file)
-            finally:
-                Path(temp.name).unlink(missing_ok=True)
+            atomic_write(file, encoded)
             return True
     except OSError:
         return False
+
+
+def atomic_write(file, encoded):
+    """Under the scope lock, clean only the temporary inode we created."""
+    import tempfile
+    temp = tempfile.NamedTemporaryFile(dir=file.parent, delete=False)
+    identity = os.fstat(temp.fileno())
+    try:
+        with temp:
+            temp.write(encoded)
+        if not os.path.samestat(identity, os.lstat(temp.name)):
+            raise OSError("Temporary identity changed")
+        os.replace(temp.name, file)
+    finally:
+        with suppress(FileNotFoundError):
+            if os.path.samestat(identity, os.lstat(temp.name)):
+                os.unlink(temp.name)
 
 
 def clear(scope):

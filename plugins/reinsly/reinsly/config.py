@@ -1,22 +1,46 @@
 """Closed schema. Each scalar or array has its own precedence history."""
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .profiles import ConfigError, layers
 
 CAPS = ("shell", "markdown", "semantic", "context", "apple_build")
 HOOKS = ("session_start", "pre_tool_use", "post_tool_use", "stop")
+MODES = ("auto", "preferred", "required", "disabled")
 ENUMS = {
+    "governance.mode": ("off", "advisory", "required"),
     "communication.verbosity": ("concise", "standard", "detailed"),
     "continuity.owner": ("auto", "provider", "reinsly", "none"),
     "enforcement.validation": ("adaptive", "required"),
     "enforcement.tool_routing": ("guide", "warn", "block"),
-    **{f"tools.{c}.mode": ("auto", "preferred", "required", "disabled") for c in CAPS},
+    **{f"tools.{c}.mode": MODES for c in CAPS},
 }
 FLAGS = {f"hooks.{h}" for h in HOOKS} | {"communication.prefer_tables", "communication.summary", "session.auto_title"}
 PROVIDERS = {f"tools.{c}.provider" for c in CAPS}
-ARRAYS = {f"tools.{c}.fallback" for c in CAPS} | {"policy.required_capabilities", "tools.context.optional_operations"}
-KEYS = FLAGS | PROVIDERS | ARRAYS | set(ENUMS)
+ARRAYS = {f"tools.{c}.fallback" for c in CAPS} | {
+    "policy.required_capabilities", "tools.context.optional_operations", "governance.levels"}
+PHASES = ("preflight", "postflight")
+INTERNAL_CHECKS = frozenset({"delta", "timing"})
+KEYS = FLAGS | PROVIDERS | ARRAYS | set(ENUMS) | {
+    "session.limit_hours", "size.reference", "size.include", "size.exclude", "naming.suffix"}
+LOCAL_FIELDS = {"mode", "provider", "operations", "optional_operations"}
+
+
+def local_name(name):
+    return name.startswith("local_") and identifier(name) and identifier(name[6:])
+
+
+def contract_key(key):
+    parts = key.split(".")
+    return (len(parts) == 3 and
+            ((parts[0] == "governance" and parts[1] in PHASES and identifier(parts[2]))
+             or (parts[0] == "tools" and local_name(parts[1]) and parts[2] in LOCAL_FIELDS)))
+
+
+def bounded_text(value):
+    return (isinstance(value, str) and 0 < len(value) <= 256 and value.strip() == value
+            and value.replace("\u200d", "").isprintable())
 
 
 def identifier(value):
@@ -28,17 +52,33 @@ def check(key, value, source):
         raise ConfigError("Personal settings support communication and provider preferences only")
     if key == "policy.required_capabilities" and source not in ("project", "default"):
         raise ConfigError("Mandatory capabilities belong to the project")
-    if key in FLAGS:
+    local_field = key.rsplit(".", 1)[1] if key.startswith("tools.local_") else None
+    if local_field or key in ("governance.mode", "session.limit_hours"):
+        if source != "project":
+            raise ConfigError("Only the project may set " + key)
+    if key in ("session.limit_hours", "size.reference"):
+        valid = type(value) is int and 0 < value <= (2**63 - 1) // 3600
+    elif key == "naming.suffix":
+        valid = bounded_text(value) and bool(value.replace("\u200d", ""))
+    elif key in ("size.include", "size.exclude"):
+        valid = (isinstance(value, list) and (value or key == "size.exclude")
+                 and len(value) <= 128 and all(bounded_text(p) and "\\" not in p
+                 and not {"", ".", ".."}.intersection(p.split("/")) for p in value))
+    elif local_field == "mode":
+        valid = value in MODES
+    elif key in FLAGS:
         valid = type(value) is bool
     elif key in ENUMS:
         valid = value in ENUMS[key]
-    elif key in PROVIDERS:
+    elif key in PROVIDERS or local_field == "provider":
         valid = identifier(value)
     else:
         valid = (isinstance(value, list) and all(identifier(v) for v in value)
                  and len(value) == len(set(value)))
-        if key == "policy.required_capabilities" and valid:
-            valid = set(value).issubset(CAPS)
+        if key.startswith("governance.") and valid:
+            valid = len(value) <= 64 and (key != "governance.levels" or bool(value))
+            if key != "governance.levels" and not INTERNAL_CHECKS.isdisjoint(value):
+                raise ConfigError("Check IDs delta and timing are reserved for internal verification")
         if key == "tools.context.optional_operations" and valid:
             from .capabilities import adapters
             valid = set(value).issubset(adapters()["context"].get("optional_operations", ()))
@@ -49,11 +89,14 @@ def check(key, value, source):
 def leaves(table, prefix=""):
     for name, value in table.items():
         key = prefix + name
-        if "." in name or not any(k == key or k.startswith(key + ".") for k in KEYS):
-            raise ConfigError("Unknown key or nested profile declaration")
-        if key in KEYS:
+        if "." in name:
+            raise ConfigError("Invalid dotted key")
+        if key in KEYS or contract_key(key):
             yield key, value
-        elif isinstance(value, dict) and value:
+        elif (isinstance(value, dict) and value and
+              (any(k.startswith(key + ".") for k in KEYS)
+               or key in ("governance.preflight", "governance.postflight")
+               or prefix == "tools." and local_name(name))):
             yield from leaves(value, key + ".")
         else:
             raise ConfigError("Expected a non-empty settings table")
@@ -63,6 +106,22 @@ def leaves(table, prefix=""):
 class EffectiveConfig:
     history: dict = field(default_factory=dict)
     sources: list = field(default_factory=list)
+    root: Path | None = None
+    local: dict = field(default_factory=dict)
+
+    @property
+    def capabilities(self):
+        return (*CAPS, *self.local)
+
+    def requirements(self, risk):
+        if risk not in self.get("governance.levels", []):
+            raise ConfigError("Unknown risk level")
+        return {phase: self.get(f"governance.{phase}.{risk}") for phase in PHASES}
+
+    def policy_digest(self):
+        from .state import digest
+        return digest({k: self.get(k) for k in self.history
+                       if k.startswith(("governance.", "enforcement.", "policy.", "tools."))})
 
     def get(self, key, default=None):
         return self.history[key][-1]["value"] if key in self.history else default
@@ -71,7 +130,7 @@ class EffectiveConfig:
 def resolve(root, personal=None) -> EffectiveConfig:
     if not root.is_dir():
         raise ConfigError("Project root is missing or inaccessible")
-    result = EffectiveConfig()
+    result = EffectiveConfig(root=root)
     for source, data in layers(root, personal):
         result.sources.append(source)
         for key, value in leaves(data):
@@ -79,10 +138,44 @@ def resolve(root, personal=None) -> EffectiveConfig:
             result.history.setdefault(key, []).append({"source": source, "value": value})
     if result.get("hooks.stop"):
         raise ConfigError("Stop continuation is unsupported in schema v1")
-    for cap in CAPS:
+    levels = result.get("governance.levels", [])
+    if result.get("governance.mode", "off") != "off" and not levels:
+        raise ConfigError("Select governance levels")
+    for phase in PHASES:
+        prefix = f"governance.{phase}."
+        if {k[len(prefix):] for k in result.history if k.startswith(prefix)} != set(levels):
+            raise ConfigError("Expected one row per risk level and phase")
+    if any(k.startswith("size.") for k in result.history) and not result.get("size.include"):
+        raise ConfigError("Change size requires explicit include patterns")
+    resolve_local(result)
+    if not set(result.get("policy.required_capabilities")).issubset(result.capabilities):
+        raise ConfigError("Unknown required capability")
+    for cap in result.capabilities:
         mode = result.get(f"tools.{cap}.mode")
         if cap in result.get("policy.required_capabilities") and mode != "required":
             raise ConfigError(f"Project requires tools.{cap}.mode = required")
         if mode in ("preferred", "required") and not result.get(f"tools.{cap}.provider"):
             raise ConfigError(f"Missing tools.{cap}.provider")
     return result
+
+
+def resolve_local(config):
+    names = sorted({k.split(".")[1] for k in config.history if k.startswith("tools.local_")})
+    if not names:
+        return
+    if len(names) > 32:
+        raise ConfigError("Too many project tools")
+    from .capabilities import adapters
+    reserved = {"hooks", "installed_version", "apple_version", "payload_matches", "ast-grep", "text-search"}
+    for cap, spec in adapters().items():
+        reserved.update((spec["provider"], config.get(f"tools.{cap}.provider")))
+        reserved.update(config.get(f"tools.{cap}.fallback", []))
+    for name in names:
+        item = {field: config.get(f"tools.{name}.{field}") for field in LOCAL_FIELDS}
+        required, optional = item["operations"], item["optional_operations"] or []
+        if (not required or not item["mode"] or not item["provider"] or item["provider"] in reserved
+                or len(required) + len(optional) > 64 or set(required).intersection(optional)):
+            raise ConfigError("Missing or conflicting local tool contract")
+        reserved.add(item["provider"])
+        item["optional_operations"] = optional
+        config.local[name] = item

@@ -5,7 +5,7 @@ description: Investigate a native crash, launch issue or UI regression using run
 
 # debug apple runtime
 
-Follow [project and evidence boundaries](../../references/boundaries.md).
+Follow [project and evidence boundaries](../../references/boundaries.md). For requested macOS UI evidence, consult the optional Peekaboo procedure there.
 
 1. Establish the reproduction path, candidate, scheme and safe fixture. Verify the active platform, available destination and interaction permissions.
 2. Observe launch and the affected action separately. Use visible UI evidence only where necessary. Distinguish a locked host or unavailable destination from an app defect. Avoid private accounts and destructive recovery.

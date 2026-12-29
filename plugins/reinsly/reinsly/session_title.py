@@ -6,11 +6,11 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import tempfile
 import threading
 import time
 
 from .hooks import session_scope
+from .scratch import private_directory
 from .profiles import project_root
 from .state import digest, load_state, update_state
 
@@ -20,7 +20,7 @@ def connection():
     binary = shutil.which("codex")
     if not binary or not Path(binary).is_absolute() or Path(binary).resolve().is_relative_to(project_root(Path.cwd())):
         raise ValueError("Unavailable host")
-    with tempfile.TemporaryDirectory(prefix="reinsly-title-") as scratch, subprocess.Popen(
+    with private_directory("title") as scratch, subprocess.Popen(
         [binary, "app-server", "--disable", "hooks"], cwd=scratch, text=True,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
     ) as host:
@@ -53,7 +53,7 @@ def connection():
             host.kill()
 
 
-def _current(scope, request):
+def current_thread(scope, request):
     data = request("thread/read", threadId=scope.session, includeTurns=False).get("thread")
     if (not isinstance(data, dict) or data.get("id") != scope.session or data.get("parentThreadId")
             or data.get("agentRole") or data.get("ephemeral") or "name" not in data
@@ -61,7 +61,11 @@ def _current(scope, request):
             or not isinstance(data.get("cwd"), str) or not Path(data["cwd"]).is_absolute()
             or project_root(Path(data["cwd"]).resolve()) != Path(scope.workspace).resolve()):
         raise ValueError("Thread or workspace mismatch")
-    return data["name"]
+    return data
+
+
+def _current(scope, request):
+    return current_thread(scope, request)["name"]
 
 
 def apply_title(scope, task, request):

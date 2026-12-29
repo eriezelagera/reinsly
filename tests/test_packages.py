@@ -63,7 +63,9 @@ class Packages(Sandbox):
         from reinsly.validation import validate_package
         copy = shutil.copytree(CORE, self.root / "copy")
         for name in ["bin/reinsly", "profiles/default.toml", "adapters/serena.toml",
-                     "skills/implement-change", "reinsly/state.py"]:
+                     "skills/implement-change", "reinsly/state.py", "reinsly/governance.py",
+                     "reinsly/repository.py", "reinsly/size.py", "reinsly/session_limit.py",
+                     "reinsly/scratch.py"]:
             backup = self.root / "item"
             (copy / name).rename(backup)
             with self.subTest(name=name):
