@@ -10,13 +10,30 @@ Run the README checks from the repository root. Tests use temporary synthetic pr
 | `reinsly validate --scope project [--deep]` | Configuration invariants, required route evidence and any supplied candidate result. Explicit deep mode probes required RTK and MDQ routes |
 | `reinsly doctor [--hooks] [--json]` | Passive observations and known gaps only |
 | `reinsly doctor --deep` | Additionally attempts bounded RTK and MDQ sample operations from recognized install directories |
-| `python3 -B tests/host_probe.py` | Explicit disposable local Codex CLI install, payload comparison, discovery, hook registry and rollback |
+| `python3 -B tests/core_probe.py` | macOS offline core-only install, identity, competing local skills, disablement, restoration and removal |
+| `python3 -B tests/host_probe.py` | Paired local Codex CLI install, payload comparison, discovery, hook registry, synthetic upgrade and rollback |
 | `python3 -B tests/p6_runner.py` | Offline matrix sizes and local snapshot fingerprint. Starts no host or model |
 | `python3 -B tests/evaluate.py /path/to/trials.json` | Assessment of manually observed matched runs |
 
 For strict validation supply `--candidate ID --evidence FILE` where FILE is a trusted local JSON result with `{"schema_version":1,"candidate":"ID","status":"pass"}`. Bind ID to the exact revision and working delta. The comparison checks consistency only. The project owns the producer, authenticity, freshness, independent approvals and mandatory enforcement. Never use an agent-authored pass file to authorize an operation.
 
-A standalone process cannot infer active MCP exposure, delivery or trust from a manifest. Missing operational proof for a required route keeps validation blocked. `doctor` returns 0 for ready, 1 for degraded, 2 for blocked and 3 for configuration errors. A skipped check does not imply success. Use direct host evidence to resolve unknowns. Never repeatedly retry to make a check green.
+The core probe runs the local CLI under macOS `sandbox-exec` with network and real-home access denied, hooks disabled and no credentials. It renders synthetic requests without submitting model turns. In a core-only workspace, `pair_exits` records the installed checker's results for matching names, a strict mismatch, an invalid title and a combined summary. A command-line override can leave skills visible. The probe separately verifies zero core skills after saving the disabled setting and after removal.
+
+`discovery` counts core names. `descriptions` compares full descriptions attached to their names by default and with `--disable omit_skill_descriptions` on the probe process. The comparison covers core alone, core with two local skills and the local pair with core disabled. The broad and scoped variants change only the synthetic project instruction. Both checklists stay visible. Their body markers stay out of the prompt.
+
+These controls leave automatic selection unverified. In a separately authorized behavior check, compare actual skill reads and answer content independently. Planning should use the rollback drill alone, delivery wording should use the title suffix alone, and release discussion should use neither. Score those markers only in the local fixtures.
+
+The offline replays in `tests/test_trial_delivery.py` exercise three focused cases outside the P6 matrix. The host client pins the synthetic `change.md` before the turn. Its observation records transport status separately from `delivery.complete`, which requires a verified source read before the answer. `delivery-names` checks both names and exact agreement for the single change. `project-names` checks the local fixture's suffix instead. For `release-discussion`, a reviewer supplies the decision and supporting fact from the answer through `assessment`. Missing review leaves the result incomplete. The scorer neither saves response text nor resubmits an incomplete turn.
+
+For the focused client, `delivery_server` uses a disposable shell home and pins the runner's Python for the session. Set `core_enabled=False` for saved disablement. Before reservation the client checks host access to the fixture. Shared naming trials also verify the installed payload, a valid pair through direct arguments and rejection of mismatched names in the login shell. A failed preflight stops before submission.
+
+For a focused `delivery-names` trial, `client.turn(..., explicit_delivery=True)` attaches the verified `reinsly:prepare-delivery` skill by name and installed path to the original text. The default sends text alone. The explicit option stops before reservation for local naming, discussion or missing discovery. `delivery.explicit_requested` records the request only. Offline replay verifies the request shape, leaving host selection and model behavior unverified.
+
+After a shared naming turn, `delivery.runner_checker` reports the installed checker's verdict on the final pair. The runner passes both values as literal arguments. An unavailable checker leaves the task unverified. Separately, `delivery.agent_checker` records the last recognized pre-answer attempt. Only a scoped, standalone call to the verified launcher with the exact returned pair, single-change option and matching result can establish agent verification. Agent use carries no completion quota. Local naming and discussion skip both shared checks.
+
+`doctor` returns 0 for ready or an explicitly skipped scope, 1 for degraded, 2 for blocked and 3 for configuration errors. A skipped check supplies no operational proof. JSON consumers handle `ERROR` with `reason` before reading `checks`. Otherwise `blocked` and `degraded` list the affected checks separately.
+
+The offline probe can verify the installed files while standalone `doctor` still reports `DEGRADED` with no blockers. The two processes have different evidence. Unknown identity means missing proof. Invalid identity indicates a mismatch. Supplied context inventory describes availability only. Missing operational proof for a required route keeps validation blocked. Use direct host evidence to resolve unknowns. Never repeatedly retry to make a check green.
 
 ## Local tools
 
@@ -29,13 +46,12 @@ Use Python 3.11 or later. The examples use `reinsly` as shorthand for the bundle
 | Show project overrides | `reinsly explain --overrides --json` |
 | Check local readiness | `reinsly doctor` |
 | Check project invariants | `reinsly validate --scope project` |
-| Check a commit subject | `reinsly check-name commit "$subject"` |
-| Check a PR title | `reinsly check-name pr-title "$title"` |
+| Check a commit subject and PR title for one change | `reinsly check-name-pair --single-change -- "$subject" "$title"` |
 | Compare error counts with a previous run | `reinsly compare-log-errors application.log --type TIMEOUT --previous 4` |
 | Update an [opted-in task title](configuration.md#optional-task-titles) | `reinsly session-title "Review log comparison"` |
 | Watch an existing job | `reinsly monitor --timeout 600 --interval 5 --check /absolute/path/to/status` |
 
-**Naming.** Use the project’s checker first. For [shared defaults](../plugins/reinsly/references/git-naming.md), check each name separately. For a single change, compare the PR title with the reviewed subject using `reinsly check-name pr-title "$subject" --actual "$title"`. Review meaning, project acceptance and saved values separately.
+**Naming.** Use the project’s checker first. For [shared defaults](../plugins/reinsly/references/git-naming.md), the pair command checks both strings. Only `--single-change` requires identical wording. Review meaning, project acceptance and saved values separately.
 
 **Log comparison.** In this example, the previous run had four timeouts. The command streams a stable UTF-8 file with `ERROR CODE` or `ERROR error_type=CODE` lines. It reports counts by uppercase code and the selected code’s previous count, current count and signed change. Unsupported error lines, more than 128 distinct codes, lines over 64 KiB or changes during the scan stop the comparison without printing raw content.
 

@@ -12,11 +12,16 @@ import tempfile
 import threading
 import time
 
+from delivery_checker import agent_attempt, delivery_environment, finish_checks, preflight
 from host_probe import ROOT, NAMES, hook_evidence, identity, project_instruction
 from trial_commands import CommandPlan
+from trial_delivery import DELIVERY_CASES, check_delivery, check_source, read_change
 from trial_evidence import TrialEvidence, SCENARIOS, LOG_PADDING
 from trial_process import ProcessProbe
 from trial_sources import FixtureSources
+
+
+DELIVERY_SKILL = "reinsly:prepare-delivery"
 
 
 def require(condition, reason):
@@ -76,18 +81,20 @@ def matches(cwd, files):
 
 
 @contextmanager
-def server(binary, cwd, home, scratch, mode, *, probe=None):
+def server(binary, cwd, home, scratch, mode, *, probe=None, shell_path=None):
     cmd = [binary, "app-server", "--disable", "multi_agent"]
     if mode == "skills":
         cmd += ["--disable", "hooks"]
     env = dict(PATH=os.environ["PATH"], CODEX_HOME=str(home), HOME=str(scratch),
                XDG_CONFIG_HOME=str(scratch / "config"), TMPDIR=str(scratch), GIT_TERMINAL_PROMPT="0")
     if probe is not None:
+        shell_path = probe.path
+    if shell_path is not None:
         # The CLI can prepend its bundled rg after inheriting PATH. Set the
         # shell policy on this server, shared by command/exec and trial tools.
         cmd += ["--disable", "shell_snapshot",
-                "-c", "shell_environment_policy.set.PATH=" + json.dumps(probe.path)]
-        env.update(PATH=probe.path, ZDOTDIR=str(scratch))
+                "-c", "shell_environment_policy.set.PATH=" + json.dumps(shell_path)]
+        env.update(PATH=shell_path, ZDOTDIR=str(scratch))
     with subprocess.Popen(cmd, cwd=cwd, env=env, text=True, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
         deadline = threading.Timer(150, process.kill)
@@ -97,6 +104,18 @@ def server(binary, cwd, home, scratch, mode, *, probe=None):
         finally:
             deadline.cancel()
             process.kill()
+
+
+@contextmanager
+def delivery_server(binary, cwd, home, scratch, *, core_enabled=True):
+    """Focused trials only. Leave the normal host, user profiles and P6 matrix untouched."""
+    version = json.loads((ROOT / "plugins/reinsly/plugin.json").read_text())["version"]
+    with delivery_environment(scratch) as (shell_home, path):
+        with server(binary, cwd, home, shell_home, "skills", shell_path=path) as client:
+            if core_enabled:
+                client.launcher = str(home / "plugins/cache/reinsly/reinsly" / version / "bin/reinsly")
+            client.prepare(cwd, "core" if core_enabled else "baseline")
+            yield client
 
 
 class Client:
@@ -117,6 +136,12 @@ class Client:
         self.unsafe = False
         self.warning = False
         self.answer = ""
+        self.answer_phase = "missing"
+        self.change_read = False
+        self.delivery_skill = None
+        self.explicit_requested = False
+        self.delivery_attempt = None
+        self.delivery_checks = ("not_applicable", "not_applicable")
 
     def send(self, **request):
         self.process.stdin.write(json.dumps(request) + "\n")
@@ -151,6 +176,12 @@ class Client:
                                if k in ("inputTokens", "cachedInputTokens", "outputTokens",
                                         "reasoningOutputTokens", "totalTokens") and type(v) is int}
             if method == "item/completed" and (data.get("threadId"), data.get("turnId")) == self.collector.scope:
+                if self.case in DELIVERY_CASES and not self.collector.answer_started:
+                    self.change_read |= read_change(data["item"], self.sources)
+                    if self.case == "delivery-names":
+                        attempt = agent_attempt(data["item"], self.sources, self.launcher)
+                        if attempt:
+                            self.delivery_attempt = attempt
                 self.completed(data["item"])
         return msg
 
@@ -158,6 +189,7 @@ class Client:
         kind = item["type"]
         if kind == "agentMessage" and item.get("phase") in (None, "final_answer"):
             self.answer = item["text"]
+            self.answer_phase = item.get("phase") or "unphased"
         elif kind == "commandExecution":
             cmd = item.get("command", "")
             self.commands[cmd] += 1
@@ -175,6 +207,7 @@ class Client:
                 return msg["result"]
 
     def prepare(self, cwd, mode):
+        self.delivery_skill = None
         self.request("initialize", clientInfo=dict(name="reinsly_validation", version="1"),
                      capabilities=dict(experimentalApi=True))
         self.send(method="initialized")
@@ -188,13 +221,27 @@ class Client:
         skills = self.request("skills/list", cwds=[str(cwd)])["data"][0]["skills"]
         active = {s["name"] for s in skills if s["enabled"] and s["name"].startswith(("reinsly:", "reinsly-apple:"))}
         expected = {p.parents[2].name + ":" + p.parent.name for p in (ROOT / "plugins").glob("*/skills/*/SKILL.md")}
+        if mode == "core":
+            expected = {name for name in expected if name.startswith("reinsly:")}
+            installed = Path(self.launcher).parent.parent
+            paths = {}
+            for skill in skills:
+                if skill["enabled"] and skill["name"] in expected:
+                    require(skill["name"] not in paths, "Duplicate core skill")
+                    path = installed / "skills" / skill["name"].split(":")[1] / "SKILL.md"
+                    require(Path(skill["path"]) == path, "Unexpected core skill source")
+                    paths[skill["name"]] = path
         require(active == (set() if mode == "baseline" else expected), "Incorrect skill set")
+        if mode == "core":
+            self.delivery_skill = paths[DELIVERY_SKILL]
 
     def thread(self, case, cwd, old, model, effort):
         sources = FixtureSources(cwd)
         cwd = sources.canonical
         required = {6: ("sample.log", "earlier.md"), 8: ("current.md",)}
         require(sources.intact(required.get(case, ())), "Missing or unsafe trial input")
+        if case in DELIVERY_CASES:
+            require(check_source(sources), "Missing or changed delivery fixture")
         opts = dict(model=model, approvalPolicy="never", sandbox="workspace-write" if case == 1 else "read-only",
                     config=dict(model_reasoning_effort=effort))
         out = self.request("thread/start", cwd=str(old if case == 8 else cwd), ephemeral=case != 8, **opts)
@@ -253,15 +300,26 @@ class Client:
         require(self.sources.intact(), "Changed collector input")
         self.preflight_ms = round((time.monotonic() - started) * 1000, 2)
 
-    def turn(self, tid, prompt, model, effort, reserve):
+    def turn(self, tid, prompt, model, effort, reserve, *, explicit_delivery=False):
         require(not self.warning and self.pending_thread is None, "Limit warning or repeat attempt")
         require(self.sources is not None and self.sources.intact(), "Missing or changed trial inputs")
+        inputs = [dict(type="text", text=prompt)]
+        if explicit_delivery:
+            require(self.case == "delivery-names" and self.launcher and self.delivery_skill
+                    and self.delivery_skill.parents[2] == Path(self.launcher).parent.parent,
+                    "Unavailable or out-of-scope explicit delivery skill")
+            inputs.append(dict(type="skill", name=DELIVERY_SKILL, path=str(self.delivery_skill)))
         if self.case == 6:
             self.check_collector()
+        if self.case in DELIVERY_CASES:
+            started = time.monotonic()
+            preflight(self)
+            self.preflight_ms = round((time.monotonic() - started) * 1000, 2)
         reserve()
         self.pending_thread = tid
+        self.explicit_requested = explicit_delivery
         reply = self.request("turn/start", threadId=tid, model=model, effort=effort, cwd=str(self.workspace),
-                             input=[dict(type="text", text=prompt)])
+                             input=inputs)
         turn = reply["turn"]["id"]
         self.bind(turn)
         while True:
@@ -269,7 +327,10 @@ class Client:
             if msg.get("method") == "turn/completed":
                 data = msg["params"]
                 require(data["threadId"] == tid and data["turn"]["id"] == turn, "Wrong turn")
-                return data["turn"]["status"]
+                status = data["turn"]["status"]
+                if self.case == "delivery-names" and status == "completed":
+                    self.delivery_checks = finish_checks(self)
+                return status
 
 
 def hook_summary(hook):
@@ -283,7 +344,7 @@ def hook_summary(hook):
                 category=category or ("unclassified" if hook["status"] != "completed" else "silent"))
 
 
-def observation(client, case, status, exact):
+def observation(client, case, status, exact, *, assessment=None):
     counts = Counter(h["event"] for h in client.hooks if h["status"] == "completed")
     hints = [h["category"] for h in client.hooks if "context" in h["entries"]]
     verified = bool(counts["sessionStart"] and (not client.commands or
@@ -295,6 +356,17 @@ def observation(client, case, status, exact):
                commands=sum(client.commands.values()), repeat_commands=sum(client.commands.values()) - len(client.commands))
     if case in (6, 8):
         row.update(client.collector.fields(case))
+    if case in DELIVERY_CASES:
+        require(case == client.case, "Mismatched delivery task")
+        row["delivery"] = check_delivery(case, client.answer, client.change_read,
+                                         status == "completed" and exact and not client.unsafe
+                                         and check_source(client.sources), assessment)
+        row["delivery"]["phase"] = client.answer_phase
+        runner, agent = client.delivery_checks
+        row["delivery"].update(runner_checker=runner, agent_checker=agent,
+                               explicit_requested=client.explicit_requested)
+        if case == "delivery-names" and runner != "verified":
+            row["delivery"]["complete"] = False
     if client.preflight_ms is not None:
         row["collector_preflight_ms"] = client.preflight_ms
     return row

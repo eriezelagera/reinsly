@@ -8,7 +8,7 @@ from . import PACKAGE
 from .config import resolve, ConfigError
 from .profiles import project_root, read
 from .explain import explain, render
-from .validation import validate_name, validate_package
+from .validation import validate_name, validate_name_pair, validate_package
 
 
 def main(argv) -> int:
@@ -32,6 +32,10 @@ def main(argv) -> int:
     naming.add_argument("kind", choices=("branch", "commit", "pr-title"))
     naming.add_argument("value")
     naming.add_argument("--actual", help="Exact saved value for comparison")
+    pair = commands.add_parser("check-name-pair", help="Check shared commit and PR title defaults")
+    pair.add_argument("commit")
+    pair.add_argument("pr_title")
+    pair.add_argument("--single-change", action="store_true", help="Also require identical wording")
     show = commands.add_parser("explain")
     show.add_argument("key", nargs="?")
     show.add_argument("--overrides", action="store_true")
@@ -63,9 +67,12 @@ def main(argv) -> int:
             parser.error("Invalid monitor settings or inaccessible check")
         print({0: "Check completed", 1: "Check failed", 124: "Check still unverified at time limit"}[status])
         return status
-    if args.action == "check-name":
-        issues = validate_name(args.kind, args.value, args.actual)
-        print("\n".join(issues) or "Naming check passed")
+    if args.action in ("check-name", "check-name-pair"):
+        if args.action == "check-name-pair":
+            issues = validate_name_pair(args.commit, args.pr_title, single_change=args.single_change)
+        else:
+            issues = validate_name(args.kind, args.value, args.actual)
+        print("\n".join(issues) or "Shared naming syntax passed. Project acceptance unverified.")
         return 2 if issues else 0
     root = args.root.resolve() if args.root else project_root(Path.cwd())
     if args.action in ("explain", "doctor", "session-title") or args.scope == "project":
