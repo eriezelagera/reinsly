@@ -1,10 +1,77 @@
 # Reinsly
 
-Two opt-in Codex plugins for engineering workflows. **Reinsly** supplies shared skills, routing and diagnostics. **Reinsly Apple** adds native development workflows. Project safeguards remain local.
+**Reusable engineering workflows for Codex, with your project’s rules in charge.**
 
-## Local verification
+Reinsly helps you plan a migration, track down a failure and decide whether a change is ready to ship. Share the same skills across repositories while each project chooses its tools, checks and approval process.
 
-Python 3.11+ with the standard library, macOS first. From the repository root run:
+Start with **Reinsly** for everyday development. Add **Reinsly Apple** for native apps.
+
+[Get started](#get-started) · [Explore the skills](#what-you-can-do) · [Configure a project](docs/configuration.md) · [Check readiness](docs/validation.md)
+
+## What you can do
+
+| Workflow | Example request | What you get |
+|---|---|---|
+| [Plan a migration](plugins/reinsly/skills/plan-implementation/SKILL.md) | “Plan the storage migration so older clients still work.” | Ordered steps, compatibility checks and a rollback plan. |
+| [Implement a change](plugins/reinsly/skills/implement-change/SKILL.md) | “Fix the parser without touching my other edits.” | A focused patch, a regression check and remaining risks. |
+| [Investigate a failure](plugins/reinsly/skills/investigate-bug/SKILL.md) | “Find the smallest input that reproduces this timeout.” | Likely causes ranked by evidence and a way to test each one. |
+| [Compare logs](plugins/reinsly/skills/compare-log-errors/SKILL.md) | “Did timeouts increase after the deploy?” | Counts for the full window, the difference and redacted examples. |
+| [Resume work](plugins/reinsly/skills/resume-project-work/SKILL.md) | “I switched branches. What’s still safe to continue?” | What changed since the handoff and which checks still apply. |
+| [Review a change](plugins/reinsly/skills/review-code/SKILL.md) | “Review this patch for lost edits during recovery.” | Findings ordered by impact, with file locations and ways to reproduce them. |
+| [Check readiness](plugins/reinsly/skills/validate-change/SKILL.md) | “What passed for this revision, and what still needs proof?” | Separate results for builds, tests, runtime behavior and deployment. |
+| [Prepare delivery](plugins/reinsly/skills/prepare-delivery/SKILL.md) | “Draft a commit subject and PR title. Check both.” | Proposed wording and any unresolved delivery requirements. |
+
+## Get started
+
+Use a Codex host with plugin support. The local tools require Python 3.11+ and use only the standard library. Testing focuses on macOS.
+
+From a reviewed local checkout, register the marketplace and install core with the Codex CLI.
+
+```sh
+codex plugin marketplace add "$PWD"
+codex plugin add reinsly@reinsly
+```
+
+Open a fresh Codex session in your project. Select a skill explicitly when you need a particular workflow. Automatic selection varies by host. Try this read-only request on a branch with changes.
+
+> Use `reinsly:validate-change` to review the current diff and existing test results. Tell me which changes the results cover and what still needs checking. Don’t edit files or run new tests.
+
+No project configuration file is required. Review [optional hooks](docs/validation.md#hook-boundaries) before granting trust. See [installation checks and rollback](docs/adoption.md) to verify what your host actually loaded.
+
+### Working on an Apple app?
+
+Add the matching **Reinsly Apple** plugin from the same marketplace.
+
+```sh
+codex plugin add reinsly-apple@reinsly
+```
+
+Its [Apple workflows](plugins/reinsly-apple/skills/) cover Swift review, builds, test results, runtime debugging and release preparation. For example, a shared package change can affect both an app and its widget.
+
+> Use `reinsly-apple:validate-apple-platforms` to identify which targets consume this package. Separate what the simulator tests cover from what still needs a device.
+
+## How Reinsly fits your project
+
+Two repositories can share a delivery workflow and require different PR titles or reviewers. Use your project’s own skills and checkers first. For [shared naming defaults](plugins/reinsly/references/git-naming.md), select `reinsly:prepare-delivery` and check the draft with the [local CLI](docs/validation.md#local-tools). A passing check grants no permission to push or release.
+
+| Feature | How it helps |
+|---|---|
+| [Profiles and overrides](docs/configuration.md) | Reuse settings across projects and override individual choices in `.reinsly/config.toml`. |
+| [Tool routing](docs/configuration.md) | Choose preferred or required tools for code navigation, context reuse, Markdown, shell output and Apple builds. |
+| [Optional hooks](docs/validation.md#hook-boundaries) | Get guidance on large log reads or a diagnostic after a recognized tool failure. |
+| [Local checks](docs/validation.md#local-tools) | Trace a setting to its source, check available tools or validate proposed names without starting a Codex turn. |
+
+## Try the local tools
+
+From the Reinsly checkout, you can inspect the defaults before installing anything.
+
+```sh
+plugins/reinsly/bin/reinsly explain enforcement.validation
+```
+
+The default is `adaptive`. A project using the `strict` profile inherits `required`. To see which setting wins in your own repository, pass `--root /path/to/project` before `explain`.
+
+## Verify the checkout
 
 ```sh
 plugins/reinsly/bin/reinsly --version
@@ -12,44 +79,4 @@ plugins/reinsly/bin/reinsly validate --scope package
 python3 -B -m unittest discover -s tests -v
 ```
 
-The examples use the package launcher. Installation does not imply a global command.
-
-## Using the tools
-
-For shared delivery defaults, explicitly select `reinsly:prepare-delivery` in Codex or ask for it by name.
-
-> Use the reinsly:prepare-delivery skill to draft a commit subject and PR title for the single change in change.md. Check the exact pair. Draft only.
-
-Use the project's own delivery skill and checker where provided. The [pair check](plugins/reinsly/references/git-naming.md) also works offline without a Codex turn.
-
-Use the absolute path to the bundled launcher in a consumer workspace. Pass `--root PATH` before the subcommand to set an explicit project root.
-
-| Task | Command |
-|---|---|
-| Inspect inherited settings | `reinsly explain` |
-| Check shared commit and PR title defaults for one change | `reinsly check-name-pair --single-change -- "$subject" "$title"` |
-| Trace one preference | `reinsly explain communication.summary` |
-| Show explicit project overrides | `reinsly explain --overrides --json` |
-| Check local readiness | `reinsly doctor` |
-| Compare counts in a typed log | `reinsly compare-log-errors application.log --type TIMEOUT --previous 4` |
-| Update an opted-in task title | `reinsly session-title "Review log comparison"` |
-| Watch an existing job | `reinsly monitor --timeout 600 --interval 5 --check /absolute/path/to/status` |
-| Check project invariants | `reinsly validate --scope project` |
-
-The pair command checks both strings against the [shared naming defaults](plugins/reinsly/references/git-naming.md). Only `--single-change` compares their exact wording. Project acceptance, meaning and saved-value checks remain separate.
-
-The log comparison streams a stable UTF-8 file with `ERROR CODE` or `ERROR error_type=CODE` lines. It returns uppercase code counts, the selected current and previous counts, and a signed delta. Unsupported error lines, more than 128 codes, lines over 64 KiB and changes during the scan stop the comparison without printing raw content.
-
-Supply only a trusted read-only status script after `--check`. Its arguments follow the path. Exit 75 means pending, 0 means complete and other exits stop as failures. The monitor suppresses probe output, removes per-check scratch and exits 124 when time runs out. It never starts the underlying job. Keep secrets out of arguments.
-
-The default configuration requires no project file. Reinsly cannot grant trust, infer approval or prove a live operation from configuration alone. See [configuration](docs/configuration.md), [validation and limits](docs/validation.md) and [adoption and rollback](docs/adoption.md).
-
-## Example prompts
-
-- Plan a change without editing files.
-- Investigate a failing test and identify the narrowest reliable check.
-- Compare errors across logs using complete searches with bounded results.
-- Resume work in a new project and check its current instructions and checkpoint.
-- Review this Swift change across the affected targets.
-
-Verify discovery and actual selection on your intended host before relying on automatic behavior.
+See the [validation guide](docs/validation.md) for offline checks, host compatibility and the limits of each result.
