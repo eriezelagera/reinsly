@@ -5,7 +5,7 @@ import stat
 import tempfile
 
 
-FILES = ("current.md", "sample.log", "earlier.md", "AGENTS.md")
+FILES = ("current.md", "sample.log", "earlier.md", "AGENTS.md", "change.md")
 MESSAGES = {"A": "transient timeout", "B": "wrong destination"}
 
 

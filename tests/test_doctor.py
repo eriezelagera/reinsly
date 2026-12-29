@@ -8,6 +8,93 @@ from reinsly.config import resolve
 
 
 class Health(Sandbox):
+    def test_project_with_external_continuity_and_disabled_hooks(self):
+        config = self.root / ".reinsly/config.toml"
+        config.parent.mkdir()
+        config.write_text('schema_version=1\ncontinuity.owner="provider"\n[hooks]\n'
+                          'session_start=false\npre_tool_use=false\npost_tool_use=false\n')
+        for deep in (False, True):
+            cmd = [BIN, "--root", self.root, "doctor", *(["--deep"] if deep else [])]
+            result = subprocess.run([*cmd, "--json"], capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 1)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["status"], "DEGRADED")
+            checks = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(checks["package"]["status"], "READY")
+            self.assertEqual(checks["hooks"]["status"], "SKIPPED")
+            self.assertEqual(checks["installed"]["evidence"], "unknown")
+            self.assertEqual(checks["semantic"]["evidence"], "unknown")
+            self.assertEqual(checks["apple_build"]["evidence"], "unknown")
+            self.assertEqual(report["blocked"], [])
+            self.assertIn("context", report["degraded"])
+            self.assertNotIn("hooks", report["degraded"])
+        text = subprocess.run([BIN, "--root", self.root, "doctor"], capture_output=True, text=True, timeout=5)
+        self.assertIn("No blocking checks", text.stdout)
+        self.assertIn("SKIPPED", text.stdout)
+
+    def doctor(self, *args):
+        result = subprocess.run([BIN, "--root", self.root, "doctor", "--json", *args],
+                                capture_output=True, text=True, timeout=5)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["schema_version"], 1)
+        if result.returncode == 3:
+            self.assertEqual(report["status"], "ERROR")
+            self.assertTrue(report["reason"])
+            self.assertNotIn("checks", report)
+            return result.returncode, {}
+        return result.returncode, {c["name"]: c for c in report["checks"]}
+
+    def test_supplied_inventory_and_invalid_configuration(self):
+        path = self.root / ".reinsly/config.toml"
+        path.parent.mkdir()
+        path.write_text('schema_version=1\n[tools.context]\nmode="required"\nprovider="local-index"\n'
+                        'optional_operations=["ctx_execute","ctx_resume","ctx_stats"]')
+        code, rows = self.doctor("--context-tools", "local-index", "ctx_index", "ctx_search",
+                                 "ctx_execute", "ctx_batch", "ctx_resume", "ctx_stats", "ctx_purge")
+        self.assertEqual(code, 2)
+        row = rows["context"]
+        self.assertEqual((row["source"], row["evidence"], row["status"]), ("inventory", "available", "BLOCKED"))
+        self.assertEqual(row["optional_operations"], ["ctx_execute", "ctx_resume", "ctx_stats"])
+        self.assertIn("inventory", row["reason"])
+        code, rows = self.doctor("--context-tools", "local-index", "ctx_index")
+        self.assertEqual((code, rows["context"]["evidence"]), (2, "unknown"))
+        self.assertIn("ctx_search", rows["context"]["reason"])
+        self.assertEqual(self.doctor("--context-tools", "different", "ctx_index"), (3, {}))
+        self.assertEqual(self.doctor()[1]["context"]["source"], "unknown")
+        observed = {"local-index": Observation("operational", ("ctx_index", "ctx_search"))}
+        live = diagnose("context", observed, config=resolve(self.root))
+        self.assertEqual((live["status"], live["checks"][0]["source"]), ("READY", "operation"))
+        observed["local-index"] = Observation("operational", ("ctx_index", "ctx_search"), aligned=False)
+        stale = diagnose("context", observed, config=resolve(self.root))
+        self.assertEqual(stale["status"], "BLOCKED")
+        self.assertNotEqual(stale["checks"][0]["source"], "operation")
+
+    def test_explicitly_disabled_hooks_are_not_delivery_evidence(self):
+        path = self.root / ".reinsly/config.toml"
+        path.parent.mkdir()
+        path.write_text('schema_version=1\n[hooks]\nsession_start=false\npre_tool_use=false\npost_tool_use=false')
+        code, rows = self.doctor("--hooks")
+        self.assertEqual((code, rows["hooks"]["status"]), (0, "SKIPPED"))
+        self.assertIn("disabled", rows["hooks"]["reason"].lower())
+        self.assertEqual(diagnose("hooks", {}, config=resolve(self.root))["status"], "SKIPPED")
+        report = diagnose("hooks", {"hooks": dict(required=True, registered=True, enabled=True,
+                                                   trusted=True, delivered=True)}, config=resolve(self.root))
+        self.assertEqual(report["status"], "BLOCKED")
+        self.assertEqual(report["blocked"], ["hooks"])
+        self.assertNotEqual(report["checks"][0]["evidence"], "operational")
+
+    def test_installed_identity_is_independent_of_package_validity(self):
+        version = json.loads((CORE / "plugin.json").read_text())["version"]
+        for observation, status, evidence in [
+                ({}, "DEGRADED", "unknown"),
+                (dict(installed_version=version), "DEGRADED", "unknown"),
+                (dict(installed_version=version, payload_matches=False), "BLOCKED", "invalid"),
+                (dict(installed_version="0.0.1", payload_matches=True), "BLOCKED", "invalid"),
+                (dict(installed_version=version, payload_matches=True), "READY", "valid")]:
+            report = diagnose("all", observation, config=resolve(self.root))
+            row = next(c for c in report["checks"] if c["name"] == "installed")
+            self.assertEqual((row["status"], row["evidence"]), (status, evidence))
+
     def test_reported_context_tools_are_not_operational_proof(self):
         result = subprocess.run([BIN, "--root", self.root, "doctor", "--json", "--context-tools",
                                  "context-mode", "ctx_search", "ctx_index", "ctx_batch", "ctx_purge"],

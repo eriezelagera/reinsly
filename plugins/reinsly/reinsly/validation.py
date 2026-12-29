@@ -30,6 +30,15 @@ def validate_name(kind, value, actual=None):
     return []
 
 
+def validate_name_pair(commit, pr_title, *, single_change=False):
+    """Shared defaults only. A saved-value comparison remains a separate check."""
+    issues = [f"{kind}: {issue}" for kind, value in (("commit", commit), ("pr-title", pr_title))
+              for issue in validate_name(kind, value)]
+    if single_change and not issues and commit != pr_title:
+        issues.append("Single-change PR title differs from the commit subject")
+    return issues
+
+
 def check_skills(root, name):
     skills = root / "skills"
     if not skills.is_dir() or {item.name for item in skills.iterdir()} != SKILLS[name]:
