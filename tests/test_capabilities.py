@@ -1,6 +1,11 @@
+import copy
+from dataclasses import asdict, replace
+
 from common import Sandbox
 from reinsly.capabilities import select, Observation, adapters
 from reinsly.config import resolve, ConfigError
+from reinsly.doctor import diagnose
+from reinsly.validation import project_report
 
 
 class Routes(Sandbox):
@@ -20,6 +25,53 @@ class Routes(Sandbox):
             self.assertIsNone(route.provider)
         route = select("semantic", self.policy(), {"serena": Observation("operational")})
         self.assertEqual(route.provider, "serena")
+
+    def test_required_operations_across_consumers(self):
+        contracts = {
+            "apple_build": ("mobilebuildmcp", ("session_show_defaults",)),
+            "semantic": ("serena", ("serena_repl",)),
+            "shell": ("rtk", ("rtk",)),
+            "markdown": ("mdq", ("mdq",)),
+            "context": ("context-mode", ("ctx_index", "ctx_search")),
+        }
+        for cap, (provider, ops) in contracts.items():
+            config = self.policy(f'[tools.{cap}]\nmode="required"\nprovider="{provider}"')
+            matching = Observation("operational", ops, True)
+            for case, proof, ready in [
+                ("missing", {}, False),
+                ("omitted", {provider: Observation("operational", aligned=True)}, False),
+                ("empty", {provider: Observation("operational", (), True)}, False),
+                ("wrong", {provider: Observation("operational", ("other",), True)}, False),
+                ("duplicate", {provider: Observation("operational", ops + ops, True)}, False),
+                ("inventory", {provider: Observation("available", ops, True)}, False),
+                ("implicit alignment", {provider: Observation("operational", ops)}, cap != "apple_build"),
+                ("misaligned", {provider: Observation("operational", ops, False)}, False),
+                ("nonboolean alignment", {provider: Observation("operational", ops, 1)}, False),
+                ("wrong provider", {"unrelated": matching}, False),
+                ("matching", {provider: matching}, True),
+                ("superset", {provider: Observation("operational", ops + ("extra",), True)}, True),
+            ]:
+                with self.subTest(cap=cap, case=case):
+                    route = select(cap, config, proof)
+                    self.assertEqual(route.status == "operational", ready)
+                    report = project_report(config, None, None, observations=proof)
+                    self.assertEqual(report["status"], "PASS" if ready else "BLOCKED")
+                    health = diagnose(cap, proof, config=config)
+                    self.assertEqual(health["status"], "READY" if ready else "BLOCKED")
+
+    def test_copy_preserves_alignment_and_legacy_discovery(self):
+        for cap, provider, operation in [("apple_build", "mobilebuildmcp", "session_show_defaults"),
+                                         ("semantic", "serena", "serena_repl")]:
+            config = self.policy(f'[tools.{cap}]\nmode="required"\nprovider="{provider}"')
+            implicit = Observation("operational", (operation,))
+            explicit = Observation("operational", (operation,), aligned=True)
+            for obs, ready in [(implicit, cap == "semantic"), (explicit, True)]:
+                for clone in (copy.copy(obs), copy.deepcopy(obs), replace(obs), Observation(**asdict(obs))):
+                    with self.subTest(cap=cap, ready=ready):
+                        self.assertIs(clone.aligned, True)
+                        self.assertEqual(select(cap, config, {provider: clone}).status == "operational", ready)
+        discovered = copy.deepcopy(Observation("available"))
+        self.assertEqual(select("semantic", self.policy(), {"serena": discovered}).status, "available")
 
     def test_optional_context_operations(self):
         required = ("ctx_index", "ctx_search")

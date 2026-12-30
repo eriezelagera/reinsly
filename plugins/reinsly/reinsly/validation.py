@@ -67,10 +67,34 @@ def validate_project(config, candidate, evidence, **options):
     return project_report(config, candidate, evidence, **options)["issues"]
 
 
+def _policy_current(config, expected):
+    from .config import resolve
+    try:
+        return (config.policy_digest() == expected
+                and resolve(config.root, config.personal).policy_digest() == expected)
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
 def project_report(config, candidate, evidence, *, observations=None, deep=False,
-                   require_session_limit=False, handoff=None, verify_handoff=None, **context):
+                   require_session_limit=False, handoff=None, verify_handoff=None,
+                   require_cleanup=False, run_id=None, cleanup_scope=None, cleanup_project=None,
+                   verify_cleanup=None, **context):
     issues = []
     warnings = []
+    policy = config.policy_digest()
+    mode = config.get("governance.mode", "off")
+    report = dict(issues=issues, warnings=warnings, mode=mode, external_policy="unverified")
+
+    def changed_policy():
+        from .cleanup import unavailable
+        issues.append("Project policy changed or could not be verified. Resolve settings again.")
+        report.update(status="BLOCKED", cleanup=unavailable("binding_changed"))
+        report.pop("handoff", None)
+        return report
+
+    if not _policy_current(config, policy):
+        return changed_policy()
 
     from .capabilities import select
     from .doctor import observe
@@ -80,8 +104,9 @@ def project_report(config, candidate, evidence, *, observations=None, deep=False
         proof = observations if observations is not None else observe(deep, config=config, scope=cap)
         if select(cap, config, proof).status != "operational":
             issues.append(f"Required capability unverified: {cap}")
-    mode = config.get("governance.mode", "off")
     strict = config.get("enforcement.validation") == "required"
+    cleanup_mode = config.get("cleanup.mode", "off")
+    managed = cleanup_mode != "off" or require_cleanup or run_id is not None
     if mode != "off":
         from .governance import assess
         problems = assess(config, candidate, evidence, vetoes=issues, **context)
@@ -89,7 +114,7 @@ def project_report(config, candidate, evidence, *, observations=None, deep=False
             issues.extend(problems)
         else:
             warnings.extend(problems)
-    elif any(value is not None for value in context.values()):
+    elif any(value is not None for key, value in context.items() if not (managed and key == "phase")):
         issues.append("Governance is disabled for this project")
     elif evidence is not None or strict:
         try:
@@ -102,7 +127,27 @@ def project_report(config, candidate, evidence, *, observations=None, deep=False
                 raise ValueError
         except (ValueError, OSError, RecursionError):
             issues.append("Missing, malformed, failed or mismatched candidate evidence")
-    report = dict(issues=issues, warnings=warnings, mode=mode, external_policy="unverified")
+    if managed and context.get("phase") == "preflight":
+        if require_cleanup or run_id is not None:
+            issues.append("Cleanup completion requires postflight")
+    elif managed:
+        from .cleanup import evaluate, unavailable
+        from .resources import inspect_run
+        try:
+            data = inspect_run(config.root, run_id)
+            cleanup = evaluate(config, data, candidate=candidate, scope_id=context.get("scope_id") or cleanup_scope,
+                               run_id=run_id, project=cleanup_project, verify=verify_cleanup)
+            if cleanup["status"] == "PASS" and inspect_run(config.root, run_id) != data:
+                cleanup = unavailable("binding_changed")
+        except (ValueError, OSError, TypeError, RecursionError):
+            cleanup = unavailable()
+        report["cleanup"] = cleanup
+        if cleanup["status"] != "PASS":
+            mandatory = (strict or require_cleanup or cleanup_mode == "required" or cleanup_mode == "off"
+                         or "project_veto" in cleanup["reasons"] or "binding_changed" in cleanup["reasons"])
+            target = issues if mandatory else warnings
+            target.append("Cleanup incomplete. Reconcile the private run with its owner. "
+                          + ", ".join(cleanup["reasons"]))
     if context.get("phase") or require_session_limit:
         from .session_limit import run_limit
         status = run_limit(config.root, config, "status")["status"]
@@ -114,6 +159,8 @@ def project_report(config, candidate, evidence, *, observations=None, deep=False
         from .session_limit import _format_handoff
         report["handoff"] = _format_handoff(config, candidate, context.get("scope_id"),
                                             handoff, verify_handoff)
+    if not _policy_current(config, policy):
+        return changed_policy()
     return report
 
 
@@ -149,7 +196,7 @@ def manifest(root):
             ("adapters", "toml", "rtk mdq context-mode mobilebuildmcp serena"),
             ("reinsly", "py", "__init__ __main__ capabilities cli config doctor explain failures "
              "governance hook_entry hooks log_compare log_reads monitor profiles repository "
-             "scratch session_limit session_title size state validation"),
+             "cleanup ledger resources scratch session_limit session_title size state validation"),
         ):
             for resource in names.split():
                 target = contained(root, f"{directory}/{resource}.{suffix}")
@@ -173,6 +220,11 @@ def manifest(root):
     elif ((root / "hooks/hooks.json").exists() or "hooks" in meta
           or "hooks" in meta.get("extensions", {}).get("com.openai", {})):
         raise ValueError("Only core owns hooks")
+    else:
+        for name in ("resources.py", "references/resource-lifecycle.md"):
+            target = contained(root, name)
+            if not target.is_file() or not target.stat().st_size:
+                raise ValueError("Missing Apple lifecycle support")
     check_skills(root, meta["name"])
     return meta
 

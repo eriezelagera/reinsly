@@ -3,15 +3,21 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .profiles import ConfigError, layers
+from .profiles import ConfigError, HOOKS, OWNERS, ProjectFiles, layers
 
 CAPS = ("shell", "markdown", "semantic", "context", "apple_build")
-HOOKS = ("session_start", "pre_tool_use", "post_tool_use", "stop")
 MODES = ("auto", "preferred", "required", "disabled")
+PROTECTED = frozenset({"release_evidence", "recovery_data", "requested_output"})
+RESOURCE_CLASSES = PROTECTED | {
+    "scratch_file", "scratch_dir", "temporary_script", "transient_log", "diagnostic",
+    "process", "recording", "simulator", "simulator_pair", "session_defaults",
+    "build_tree", "test_products", "test_result", "temporary_export", "release_log",
+}
 ENUMS = {
+    "cleanup.mode": ("off", "advisory", "required"),
     "governance.mode": ("off", "advisory", "required"),
     "communication.verbosity": ("concise", "standard", "detailed"),
-    "continuity.owner": ("auto", "provider", "reinsly", "none"),
+    "continuity.owner": OWNERS,
     "enforcement.validation": ("adaptive", "required"),
     "enforcement.tool_routing": ("guide", "warn", "block"),
     **{f"tools.{c}.mode": MODES for c in CAPS},
@@ -19,6 +25,7 @@ ENUMS = {
 FLAGS = {f"hooks.{h}" for h in HOOKS} | {"communication.prefer_tables", "communication.summary", "session.auto_title"}
 PROVIDERS = {f"tools.{c}.provider" for c in CAPS}
 ARRAYS = {f"tools.{c}.fallback" for c in CAPS} | {
+    "cleanup.retain", "cleanup.manual",
     "policy.required_capabilities", "tools.context.optional_operations", "governance.levels"}
 PHASES = ("preflight", "postflight")
 INTERNAL_CHECKS = frozenset({"delta", "timing"})
@@ -53,7 +60,7 @@ def check(key, value, source):
     if key == "policy.required_capabilities" and source not in ("project", "default"):
         raise ConfigError("Mandatory capabilities belong to the project")
     local_field = key.rsplit(".", 1)[1] if key.startswith("tools.local_") else None
-    if local_field or key in ("governance.mode", "session.limit_hours"):
+    if local_field or key.startswith("cleanup.") or key in ("governance.mode", "session.limit_hours"):
         if source != "project":
             raise ConfigError("Only the project may set " + key)
     if key in ("session.limit_hours", "size.reference"):
@@ -75,6 +82,8 @@ def check(key, value, source):
     else:
         valid = (isinstance(value, list) and all(identifier(v) for v in value)
                  and len(value) == len(set(value)))
+        if key.startswith("cleanup.") and valid:
+            valid = len(value) <= len(RESOURCE_CLASSES) and RESOURCE_CLASSES.issuperset(value)
         if key.startswith("governance.") and valid:
             valid = len(value) <= 64 and (key != "governance.levels" or bool(value))
             if key != "governance.levels" and not INTERNAL_CHECKS.isdisjoint(value):
@@ -108,6 +117,7 @@ class EffectiveConfig:
     sources: list = field(default_factory=list)
     root: Path | None = None
     local: dict = field(default_factory=dict)
+    personal: dict | None = field(default=None, repr=False)
 
     @property
     def capabilities(self):
@@ -121,17 +131,29 @@ class EffectiveConfig:
     def policy_digest(self):
         from .state import digest
         return digest({k: self.get(k) for k in self.history
-                       if k.startswith(("governance.", "enforcement.", "policy.", "tools."))})
+                       if k.startswith(("governance.", "enforcement.", "policy.", "tools.", "cleanup."))})
 
     def get(self, key, default=None):
         return self.history[key][-1]["value"] if key in self.history else default
 
 
-def resolve(root, personal=None) -> EffectiveConfig:
-    if not root.is_dir():
-        raise ConfigError("Project root is missing or inaccessible")
-    result = EffectiveConfig(root=root)
-    for source, data in layers(root, personal):
+def resolve(root, personal=None, *, discover=False) -> EffectiveConfig:
+    with ProjectFiles() as files:
+        files.select(root, discover)
+        result = resolve_project(files, personal)
+        if not discover:
+            # Preserve the caller's explicit Path on the in-process API.
+            result.root = root
+        return result
+
+
+def resolve_project(files, personal=None) -> EffectiveConfig:
+    result = EffectiveConfig(root=Path(files.root))
+    if personal is not None:
+        # Reapply the same caller preferences when re-reading project policy.
+        from copy import deepcopy
+        result.personal = deepcopy(personal)
+    for source, data in layers(files, result.personal):
         result.sources.append(source)
         for key, value in leaves(data):
             check(key, value, source)

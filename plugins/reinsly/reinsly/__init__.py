@@ -1,4 +1,11 @@
 """Local, offline engineering workflow helpers."""
-from pathlib import Path
 
-PACKAGE = Path(__file__).resolve().parents[1]
+
+def __getattr__(name):
+    """Silent hooks do not need a package path or bundled profiles."""
+    if name != "PACKAGE":
+        raise AttributeError(name)
+    from pathlib import Path
+    global PACKAGE
+    PACKAGE = Path(__file__).resolve().parents[1]
+    return PACKAGE

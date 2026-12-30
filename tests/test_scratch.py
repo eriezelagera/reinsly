@@ -45,3 +45,12 @@ class Scratch(Sandbox):
         with self.assertRaises(OSError), patch("os.replace", side_effect=swap):
             atomic_write(self.root / "target", b"test")
         self.assertIn("preserve", [p.read_text() for p in self.root.iterdir()])
+
+    def test_failure_preserves_original_operation(self):
+        stderr = io.StringIO()
+        with patch("tempfile.tempdir", str(self.root)), redirect_stderr(stderr), \
+                patch("os.rmdir", side_effect=PermissionError), self.assertRaises(TimeoutError):
+            with private_directory("test"):
+                raise TimeoutError
+        self.assertIn("unverified cleanup", stderr.getvalue())
+        self.assertNotIn(str(self.root), stderr.getvalue())

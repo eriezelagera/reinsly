@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 
 from . import PACKAGE
-from .config import resolve, ConfigError
-from .profiles import project_root, read
+from .config import resolve_project, ConfigError
+from .profiles import ProjectFiles, project_root
 from .explain import explain, render
 from .validation import validate_name, validate_name_pair, validate_package
 
@@ -60,6 +60,8 @@ def main(argv) -> int:
     validate.add_argument("--candidate")
     validate.add_argument("--phase", choices=("preflight", "postflight"))
     validate.add_argument("--require-session-limit", action="store_true")
+    validate.add_argument("--require-cleanup", action="store_true")
+    validate.add_argument("--run-id")
     validate.add_argument("--risk")
     validate.add_argument("--scope-id")
     validate.add_argument("--base")
@@ -67,8 +69,13 @@ def main(argv) -> int:
     validate.add_argument("--deep", action="store_true", help="Probe required local routes")
     args = parser.parse_args(argv)
     if (args.action == "validate" and args.scope != "project"
-            and any((args.phase, args.risk, args.base, args.scope_id, args.json, args.require_session_limit))):
+            and any((args.phase, args.risk, args.base, args.scope_id, args.json, args.require_session_limit,
+                     args.require_cleanup, args.run_id is not None))):
         parser.error("Governance options require --scope project")
+    if args.action == "validate" and args.run_id is not None:
+        from .ledger import valid_id
+        if not valid_id(args.run_id):
+            parser.error("Expected an opaque cleanup run ID")
     if args.action == "compare-log-errors":
         from .log_compare import compare
         try:
@@ -85,10 +92,13 @@ def main(argv) -> int:
             parser.error("Invalid monitor settings or inaccessible check")
         print({0: "Check completed", 1: "Check failed", 124: "Check still unverified at time limit"}[status])
         return status
-    root = args.root.resolve() if args.root else project_root(Path.cwd())
     if args.action != "validate" or args.scope == "project":
         try:
-            config = resolve(root, read(args.personal) if args.personal else None)
+            with ProjectFiles() as files:
+                files.select(args.root or Path.cwd(), discover=not args.root)
+                personal = files.read(args.personal) if args.personal else None
+                config = resolve_project(files, personal)
+            root = config.root
             if args.action in ("check-name", "check-name-pair"):
                 suffix = config.get("naming.suffix")
                 if args.action == "check-name-pair":
@@ -129,7 +139,8 @@ def main(argv) -> int:
                 from .validation import project_report
                 report = project_report(config, args.candidate, args.evidence, deep=args.deep,
                                         phase=args.phase, risk=args.risk, base=args.base, scope_id=args.scope_id,
-                                        require_session_limit=args.require_session_limit)
+                                        require_session_limit=args.require_session_limit,
+                                        require_cleanup=args.require_cleanup, run_id=args.run_id)
                 lines = report["issues"] + ["Advisory: " + warning for warning in report["warnings"]]
                 if "handoff" in report:
                     lines.append(report["handoff"]["text"])
@@ -163,6 +174,7 @@ def main(argv) -> int:
             else:
                 print(error, file=sys.stderr)
             return 3
+    root = args.root.resolve() if args.root else project_root(Path.cwd())
     if not args.root and not (root / ".agents/plugins/marketplace.json").exists():
         root = PACKAGE
     issues = validate_package(root)

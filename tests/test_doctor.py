@@ -132,7 +132,7 @@ class Health(Sandbox):
         (d / "config.toml").write_text('schema_version=1\n[tools.semantic]\nmode="required"\nprovider="serena"')
         obs = {"serena": Observation("available")}
         self.assertEqual(diagnose("semantic", obs, config=resolve(self.root))["status"], "BLOCKED")
-        obs["serena"] = Observation("operational")
+        obs["serena"] = Observation("operational", ("serena_repl",))
         self.assertEqual(diagnose("semantic", obs, config=resolve(self.root))["status"], "READY")
 
     def test_stale(self):
@@ -148,7 +148,10 @@ class Health(Sandbox):
         with patch("reinsly.doctor.shutil.which", side_effect=lambda name: "/opt/homebrew/bin/" + name), \
              patch("reinsly.doctor.subprocess.run", side_effect=run):
             result = observe(True)
-            self.assertEqual(result["mdq"].status, "operational")
+            for tool in ("rtk", "mdq"):
+                self.assertEqual(result[tool], Observation("operational", (tool,)))
+                self.assertIsNone(observe(False)[tool].operations)
+            self.assertIsNone(result["ast-grep"].operations)
 
     def test_missing_identity(self):
         version = json.loads((CORE / "plugin.json").read_text())["version"]
@@ -183,3 +186,16 @@ class Health(Sandbox):
             observe(True, config=resolve(self.root))
             self.assertNotIn("rtk", [c.args[0] for c in which.call_args_list])
 
+
+    def test_probe_cleanup_warning_preserves_observation(self):
+        import io
+        from contextlib import redirect_stderr
+        from unittest.mock import patch
+        stderr = io.StringIO()
+        with patch("tempfile.tempdir", str(self.root)), redirect_stderr(stderr), \
+                patch("os.rmdir", side_effect=PermissionError), \
+                patch("reinsly.doctor.shutil.which", return_value="/opt/homebrew/bin/rtk"), \
+                patch("reinsly.doctor.subprocess.run", side_effect=subprocess.TimeoutExpired("probe", 2)):
+            result = observe(True, scope="shell")
+        self.assertEqual(result["rtk"].status, "unknown")
+        self.assertIn("unverified cleanup", stderr.getvalue())

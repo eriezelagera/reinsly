@@ -1,6 +1,10 @@
 # Private adoption and rollback
 
-Upgrade to 1.3 before adding new configuration keys. Compare effective policy, project vetoes and actual installed identities in a disposable environment first. Use advisory mode before requiring checks. Restore compatible project settings **before** downgrading to an earlier release. Earlier readers reject unknown keys.
+Install a compatible reader before adding keys. Compare effective policy, project vetoes and actual installed identities in a disposable environment first. Use advisory mode before requiring checks. Restore compatible project settings **before** downgrading to an earlier release. Earlier readers reject unknown keys.
+
+Development uses `0.1.0` for both packages. Reserve `1.0.0` for the first formal release. Keep the frozen `1.3.0` pilot and its evidence separate. Pin each candidate by full revision, working delta if present and offline fingerprint. Compare inventory, hashes and executable modes for both packages, even across equal versions. If a host retains stale bytes or rejects a lower version, use a fresh disposable profile or verified removal and reinstall there. Block acceptance until identity matches.
+
+Before rolling back cleanup, stop allocations, reconcile leases and preserve private records and retained outputs. Keep a compatible read-only inspector for open runs. Remove incompatible project keys first, restore the pinned pair and verify local safeguards with the plugins disabled. Disabling the plugin never discharges outstanding obligations.
 
 Use the two packages together at one reviewed version, or core alone. The local catalog is `.agents/plugins/marketplace.json`. Read the [native packaging guidance](https://developers.openai.com/plugins/build/plugins) and [hook contracts](https://learn.chatgpt.com/docs/hooks) for the target surface. Hook availability and cache layout may vary.
 

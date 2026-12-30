@@ -131,3 +131,14 @@ class Titles(Sandbox):
             self.assertTrue(all(c["params"]["includeTurns"] is False
                                 for c in calls if c["method"] == "thread/read"))
             host.kill.assert_called_once()
+
+    def test_interrupted_title_host_stopped_once(self):
+        with patch("reinsly.session_title.shutil.which", return_value="/fixture/codex"), \
+                patch("reinsly.session_title.subprocess.Popen") as popen, \
+                patch("reinsly.session_title.threading.Timer") as timer:
+            host = popen.return_value.__enter__.return_value
+            host.stdout = StringIO('{"id":1,"result":{}}\n')
+            with self.assertRaises(KeyboardInterrupt), connection():
+                timer.call_args.args[1]()
+                raise KeyboardInterrupt
+            host.kill.assert_called_once()

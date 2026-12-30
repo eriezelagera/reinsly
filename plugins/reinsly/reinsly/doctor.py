@@ -40,7 +40,8 @@ def observe(deep=False, *, config=None, scope="all"):
                           and "ignored" not in probe.stdout else "incompatible")
             except (OSError, subprocess.TimeoutExpired):
                 status = "unknown"
-        result[tool] = Observation(status)
+        # Attest only the operation actually exercised by the sample above.
+        result[tool] = Observation(status, (tool,) if status == "operational" else None)
     return result
 
 

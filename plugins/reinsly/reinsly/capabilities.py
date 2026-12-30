@@ -1,5 +1,5 @@
 """Routes are recommendations. No provider name is interpreted as a command."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 
 from . import PACKAGE
@@ -7,11 +7,26 @@ from .profiles import read, ConfigError
 from .config import CAPS, identifier
 
 
-@dataclass(frozen=True)
+# Preserve the legacy default elsewhere without treating an explicit None as aligned.
+_IMPLICIT_ALIGNMENT = object()
+
+
+@dataclass(frozen=True, init=False)
 class Observation:
     status: str = "unknown"
     operations: tuple | None = None
     aligned: bool = True
+    _explicit_alignment: bool = field(kw_only=True, repr=False)
+
+    def __init__(self, status="unknown", operations=None, aligned=_IMPLICIT_ALIGNMENT, *,
+                 _explicit_alignment=True):
+        # Keep the public Boolean and its provenance separate. A copied record
+        # must neither lose legacy alignment nor gain an Apple attestation.
+        supplied = aligned is not _IMPLICIT_ALIGNMENT
+        object.__setattr__(self, "status", status)
+        object.__setattr__(self, "operations", operations)
+        object.__setattr__(self, "aligned", aligned if supplied else True)
+        object.__setattr__(self, "_explicit_alignment", supplied and _explicit_alignment is True)
 
 
 def observation_for(observations, provider):
@@ -69,6 +84,10 @@ def select(capability, policy, observations) -> Route:
         obs = observation_for(observations, provider)
         if obs.status not in ("available", "operational"):
             continue
+        # Status alone can guide discovery, but cannot satisfy a required check.
+        if mode == "required" and obs.status == "operational":
+            if obs.operations is None or (capability == "apple_build" and not obs._explicit_alignment):
+                continue
         if (capability == "context" or capability in policy.local) and not set(spec["operations"]).issubset(obs.operations or ()):
             continue
         if provider != primary or provider in ("ast-grep", "text-search"):

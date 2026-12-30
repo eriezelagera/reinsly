@@ -24,7 +24,17 @@ def connection():
         [binary, "app-server", "--disable", "hooks"], cwd=scratch, text=True,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
     ) as host:
-        timer = threading.Timer(10, host.kill)
+        stopped = False
+        lock = threading.Lock()
+
+        def stop():
+            nonlocal stopped
+            with lock:
+                if not stopped:
+                    host.kill()
+                    stopped = True
+
+        timer = threading.Timer(10, stop)
         timer.start()
         sequence = 0
 
@@ -50,7 +60,7 @@ def connection():
             yield request
         finally:
             timer.cancel()
-            host.kill()
+            stop()
 
 
 def current_thread(scope, request):

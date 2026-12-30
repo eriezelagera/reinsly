@@ -81,3 +81,15 @@ class Packages(Sandbox):
         file.write_text(json.dumps(meta))
         self.assertTrue(validate_package(apple))
 
+
+    def test_development_pair_and_required_helpers(self):
+        from reinsly.validation import validate_package
+        for source, helpers in [(CORE, ("reinsly/cleanup.py", "reinsly/resources.py", "reinsly/ledger.py")),
+                                (APPLE, ("resources.py", "references/resource-lifecycle.md"))]:
+            self.assertEqual(json.loads((source / "plugin.json").read_text())["version"], "0.1.0")
+            copy = shutil.copytree(source, self.root / source.name)
+            for name in helpers:
+                (copy / name).unlink()
+                self.assertTrue(validate_package(copy))
+                shutil.copy2(source / name, copy / name)
+            self.assertFalse(validate_package(copy))

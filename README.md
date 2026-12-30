@@ -21,6 +21,8 @@ Start with **Reinsly** for everyday development. Add **Reinsly Apple** for nativ
 | [Check readiness](plugins/reinsly/skills/validate-change/SKILL.md) | “What passed for this revision, and what still needs proof?” | Separate results for builds, tests, runtime behavior and deployment. |
 | [Prepare delivery](plugins/reinsly/skills/prepare-delivery/SKILL.md) | “Draft a commit subject and PR title. Check both.” | Proposed wording and any unresolved delivery requirements. |
 
+For [managed cleanup](docs/validation.md#managed-cleanup), a project runner can track temporary files and disposable simulators, restore borrowed settings and verify what remains. Your project decides what evidence to keep. Installation alone never starts a cleanup job.
+
 ## Get started
 
 Use a Codex host with plugin support. The local tools require Python 3.11+ and use only the standard library. Testing focuses on macOS.

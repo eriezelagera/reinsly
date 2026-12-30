@@ -266,7 +266,12 @@ class Governance(Sandbox):
             now = int(time.time())
             limit(session_scope(self.repo.resolve(), "expired", self.config), "enable", now, start=now - 90000)
             for mode in ("required", "advisory"):
-                self.config.history["governance.mode"][-1]["value"] = mode
+                if mode != self.config.get("governance.mode"):
+                    self.file.write_text(POLICY.replace("required", mode))
+                    self.commit(mode)
+                    self.config = resolve(self.repo)
+                    options.update(base=self.head)
+                    facts.update(candidate=self.head)
                 self.proof.write_text(json.dumps(self.envelope("high")))
 
                 def check(**kwargs):

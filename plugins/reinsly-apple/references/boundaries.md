@@ -6,7 +6,7 @@ Only for requested macOS UI evidence, verify the exact app and window, visible h
 
 If the target is ambiguous, inaccessible or headless, report the proof gap. Use another observation route only when the project permits equivalent evidence. Keep UI observations separate from tests and runtime acceptance.
 
-A project using Core 1.3 can declare this optional route after verifying the provider and operation names. The declaration describes inventory only. A project without Core can use the same workflow manually.
+A project using Core with local tool support can declare this optional route after verifying the provider and operation names. The declaration describes inventory only. A project without Core can use the same workflow manually.
 
 ```toml
 [tools.local_ui]

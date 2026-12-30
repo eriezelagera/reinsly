@@ -9,7 +9,18 @@ from .scratch import private_directory
 
 
 def probe(command, remaining):
-    with private_directory("check") as scratch:
+    process = None
+
+    def quiescent():
+        if process is None:
+            return True
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            return True
+        return False
+
+    with private_directory("check", quiescent=quiescent) as scratch:
         env = dict(os.environ, TMPDIR=scratch, TEMP=scratch, TMP=scratch)
         with subprocess.Popen(command, env=env, start_new_session=True,
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -17,9 +28,13 @@ def probe(command, remaining):
             try:
                 return process.wait(timeout=remaining)
             finally:
-                if process.returncode is None:
+                if process.poll() is None:
                     try:
-                        os.killpg(process.pid, signal.SIGKILL)
+                        # Only the unreaped leader of our fresh session owns this group.
+                        if os.getpgid(process.pid) == process.pid:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        else:
+                            process.kill()
                     except ProcessLookupError:
                         pass
 

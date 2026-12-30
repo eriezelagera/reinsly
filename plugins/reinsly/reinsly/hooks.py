@@ -7,7 +7,6 @@ from pathlib import Path
 from . import PACKAGE
 from .config import resolve
 from .failures import classify, CODES
-from .profiles import project_root
 from .state import Scope, cache_base, cache_directory, clear, cleanup, digest, update_state
 
 EVENTS = {"SessionStart": "session_start", "PreToolUse": "pre_tool_use", "PostToolUse": "post_tool_use"}
@@ -159,8 +158,11 @@ def dispatch(event):
     cwd, session = event.get("cwd"), event.get("session_id")
     if not isinstance(cwd, str) or not isinstance(session, str) or not session or not Path(cwd).is_absolute():
         return
-    root = project_root(Path(cwd))
-    config = resolve(root)
+    return dispatch_resolved(event, resolve(Path(cwd), discover=True))
+
+
+def dispatch_resolved(event, config):
+    root, session = config.root, event["session_id"]
     if event.get("hook_event_name") == "SessionStart" and event.get("source") == "startup":
         if not config.get("hooks.session_start"):
             return

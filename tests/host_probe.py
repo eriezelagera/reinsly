@@ -18,8 +18,11 @@ NAMES = ("reinsly", "reinsly-apple")
 def identity(folder):
     files = {}
     for path in sorted(folder.rglob("*")):
+        if path.is_symlink():
+            raise ValueError("Linked package entry")
         if path.is_file() and "__pycache__" not in path.parts:
-            files[str(path.relative_to(folder))] = hashlib.sha256(path.read_bytes()).hexdigest()
+            files[str(path.relative_to(folder))] = (hashlib.sha256(path.read_bytes()).hexdigest(),
+                                                    path.stat().st_mode & 0o111)
     return files
 
 

@@ -37,7 +37,7 @@ Built-in capabilities are shell, markdown, semantic, context and apple_build. Us
 
 ## Project checks
 
-Core 1.3 accepts these additional schema 1 settings. Upgrade the reader first. All sections below are optional. Neither the built-in profiles nor a personal preference enables governance.
+Install a reader supporting these optional schema 1 settings first. Neither the built-in profiles nor a personal preference enables governance.
 
 ```toml
 schema_version = 1
@@ -98,6 +98,8 @@ Use `reinsly doctor --tool-inventory local_lint team-linter inspect summary --js
 
 For in-process checks, supply an `Observation` for the capability’s own provider. Alignment must be the boolean `True`. Supply operations as a tuple of distinct identifier strings. Malformed observations cannot make a required route ready. An unrelated provider’s inventory cannot fill missing evidence. The trusted caller must match each observation to the current physical workspace, provider and task before setting `aligned=True`. Reinsly cannot infer that association from matching provider names. Discard prior observations on a workspace or task switch.
 
+Required routes need an aligned `operational` observation listing every required operation. Callers that previously supplied status alone must now include the operations they verified. Required Apple routes also reject omitted alignment. For MobileBuildMCP, check the returned defaults against the intended project, scheme and destination before supplying `Observation("operational", ("session_show_defaults",), aligned=True)`. Unset defaults leave readiness unverified. Serena requires `serena_repl`, and Context Mode requires both `ctx_index` and `ctx_search`. Successful deep probes report `rtk` and `mdq` respectively. Inventory alone cannot clear these checks.
+
 ### Session deadline
 
 The local record stores the original duration with the start and deadline. A contradictory deadline, a reminder recorded before expiry or an incomplete record yields unknown. These checks detect inconsistent state. The project remains responsible for mandatory continuity decisions.
@@ -115,3 +117,28 @@ The command uses the active `CODEX_THREAD_ID` and local Codex app-server metadat
 ## Context provider discovery
 
 The host can pass its current operation inventory to `reinsly doctor --context-tools context-mode ctx_index ctx_search ctx_stats --json`. Use the configured provider ID and only the operations actually visible. The [adapter](../plugins/reinsly/adapters/context-mode.toml) separates retrieval requirements from optional operations. The report shows the permitted intersection as available. It never invokes a provider or grants execution rights. With no host observation, standalone diagnosis leaves MCP exposure unknown.
+
+## Cleanup
+
+Only the project may declare these optional keys. Check the origins with `reinsly explain --overrides`. Existing policy digests are unchanged when these keys are absent.
+
+```toml
+[cleanup]
+mode = "advisory"
+retain = ["test_result", "release_log"]
+manual = ["simulator", "test_products"]
+```
+
+The default `off` leaves project enforcement disabled. `advisory` reports missing completion proof. `required` blocks postflight until the project verifies completion. The owner always finalizes authorized resources, including when enforcement is off. Profiles and personal settings cannot override the project. Lists accept unique class IDs only.
+
+| Classes | Owner and consumer | Completion evidence |
+|---|---|---|
+| `scratch_dir`, `scratch_file`, `temporary_script`, `transient_log`, `diagnostic` | Monitor, tool probe, title connection or managed runner after last use | Registered files absent, empty private directory removed |
+| `process`, `recording` | Launcher after results and dependent activity finish | Exact instance stopped and children quiescent |
+| `simulator`, `simulator_pair`, `session_defaults` | Apple runner after tests and recordings | Fresh inventory or matching borrowed state |
+| `build_tree`, `test_products`, `test_result`, `temporary_export`, `release_log` | Project builder after consumers and retention decisions | Verified disposal of isolated owned output or approved custody |
+| `release_evidence`, `recovery_data`, `requested_output` | Project custodian from creation | Always protected, verify preservation and references |
+
+`retain` and `manual` apply to each class separately. Listing `scratch_dir` protects only the directory itself. Also list the file classes you want to keep, such as `scratch_file` or `transient_log`.
+
+User scope, safety restrictions and project vetoes apply together. Fixed protection wins over project retention, then manual handling, then authorized disposal. A trusted project callback can strengthen protection, for example by retaining failure logs. Manual items need independent proof of completion. A path, a script or an operation name never grants permission. See [managed cleanup](validation.md#managed-cleanup).
