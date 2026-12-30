@@ -1,25 +1,20 @@
 """Explicit local CLI acceptance. Never use or change the normal Codex home."""
 import argparse
-import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = ("reinsly", "reinsly-apple")
-
-
-def marketplace_parts(root):
-    # Private task records are siblings of the catalog, never package inputs.
-    if any((root / part).is_symlink() for part in (".agents", ".agents/plugins", "plugins")):
-        raise ValueError("Linked marketplace directory")
-    return ".agents/plugins", "plugins"
+sys.path.insert(0, str(ROOT / "plugins/reinsly"))
+from reinsly.install import fingerprint, identity, marketplace_parts
+from reinsly.validation import NAMES
 
 
 def stage_trees(*pairs, update=False):
@@ -43,17 +38,6 @@ def stage_trees(*pairs, update=False):
 def stage_marketplace(root, destination):
     catalog, plugins = marketplace_parts(root)
     stage_trees((root / catalog, destination / catalog), (root / plugins, destination / plugins))
-
-
-def identity(folder):
-    files = {}
-    for path in sorted(folder.rglob("*")):
-        if path.is_symlink():
-            raise ValueError("Linked package entry")
-        if path.is_file() and "__pycache__" not in path.parts:
-            files[str(path.relative_to(folder))] = (hashlib.sha256(path.read_bytes()).hexdigest(),
-                                                    path.stat().st_mode & 0o111)
-    return files
 
 
 def run(cmd, cwd, env, payload=None):
@@ -187,7 +171,7 @@ def exercise(base, samples):
             result = codex("add", name + "@reinsly")
             installed = Path(result["installedPath"]).resolve()
             if (not installed.is_relative_to(home.resolve()) or result["version"] != expected
-                    or identity(installed) != identity(package)):
+                    or identity(installed, installed=True) != identity(package)):
                 raise RuntimeError("Installed identity mismatch")
             if name == "reinsly":
                 core = installed

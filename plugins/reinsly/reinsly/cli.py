@@ -18,6 +18,11 @@ def main(argv) -> int:
     parser.add_argument("--root", type=Path)
     parser.add_argument("--personal", type=Path)
     commands = parser.add_subparsers(dest="action", required=True)
+    install = commands.add_parser("verify-install", help="Check the marketplace and cached Core and Apple against the project pin")
+    source = install.add_mutually_exclusive_group()
+    source.add_argument("--skill-path", type=Path, help="Check an absolute SKILL.md path reported by the host")
+    source.add_argument("--candidate", metavar="FULL_REVISION",
+                         help="Print proposed pin lines for this reviewed revision instead of checking the saved pin")
     title = commands.add_parser("session-title", help="Update the active Codex task title when enabled")
     title.add_argument("task")
     limit = commands.add_parser("session-limit", help="Check or explicitly enable a session deadline")
@@ -68,6 +73,23 @@ def main(argv) -> int:
     validate.add_argument("--json", action="store_true")
     validate.add_argument("--deep", action="store_true", help="Probe required local routes")
     args = parser.parse_args(argv)
+    if args.action == "verify-install":
+        from .install import verify
+        try:
+            pins = verify(args.root, args.candidate, args.skill_path)
+        except ValueError as error:
+            print(f"Reinsly verification failed: {error}", file=sys.stderr)
+            return 1
+        except (OSError, KeyError, TypeError, RecursionError):
+            print("Cannot read the marketplace or cached plugin pair.", file=sys.stderr)
+            return 1
+        if args.candidate is None:
+            print("Verified project pin, marketplace and cached Core and Apple files")
+            if args.skill_path:
+                print("Supplied skill path matches the verified cache")
+            print("Active session unverified. Check actual skill use in the host.")
+        print(pins)
+        return 0
     if (args.action == "validate" and args.scope != "project"
             and any((args.phase, args.risk, args.base, args.scope_id, args.json, args.require_session_limit,
                      args.require_cleanup, args.run_id is not None))):

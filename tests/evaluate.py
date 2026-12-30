@@ -185,12 +185,92 @@ def assess(records, *, focused=False):
                 unmatched=unmatched, failures=failures, issues=issues)
 
 
+WORKFLOWS = {
+    "python": ["serena.find_symbol"],
+    "markdown": ["mdq"],
+    "privacy": ["inspect_storage", "trace_flow", "recommend"],
+    "integration": ["settle_scope", "edit"],
+    "validation": ["diagnose", "freeze_inputs", "rerun"],
+    "delivery": ["find_pr", "update_pr"],
+}
+
+
+def lookup_action(event, case):
+    """Use the first relevant call's redacted fields, never prose or tool availability."""
+    if not isinstance(event, dict):
+        return None
+    status = event.get("status")
+    if status in ("failed", "cancelled", "canceled", "declined", "denied", "rejected", "aborted"):
+        return "failed"
+    if event.get("type") == "mcpToolCall":
+        expected = dict(server="serena", tool="serena_repl", operation="lsp.find_symbol")
+        if case != "python" or any(event.get(k) and event[k] != v for k, v in expected.items()):
+            return "other"
+        if event.get("status") == "completed" and all(event.get(k) for k in expected):
+            return "serena.find_symbol"
+    if event.get("type") == "commandExecution":
+        exit_code = event.get("exitCode")
+        if type(exit_code) is int and exit_code != 0:
+            return "failed"
+        # The executable prefix excludes arguments, paths and document contents.
+        prefix = event.get("prefix")
+        if case != "markdown" or (prefix and prefix not in ("mdq", "rtk mdq", "rtk proxy mdq")):
+            return "other"
+        if prefix and type(exit_code) is int and status in (None, "completed"):
+            return "mdq"
+    return None
+
+
+def assess_workflows(records):
+    """Replay selected redacted workflow observations independently of the matched trials."""
+    cases = {}
+    status = "PASS" if records else "UNVERIFIED"
+    for row in records:
+        case = row["case"]
+        if case not in WORKFLOWS or case in cases:
+            raise ValueError("Unknown or duplicate workflow")
+        attempts = row.get("attempts", [])
+        if not isinstance(attempts, list) or not all(isinstance(a, dict) for a in attempts):
+            raise ValueError("Expected a list of workflow attempts")
+        verdicts = []
+        for attempt in attempts:
+            actions = attempt.get("actions")
+            correct = attempt.get("correct")
+            if case in ("python", "markdown"):
+                action = lookup_action(attempt.get("first_call"), case)
+                actions = [action] if action else []
+            sequences = [WORKFLOWS[case]]
+            if case == "privacy":
+                sequences.append(["trace_flow", "inspect_storage", "recommend"])
+            observed = isinstance(actions, list) and bool(actions)
+            mismatch = observed and not any(seq[:len(actions)] == actions for seq in sequences)
+            if correct is False or mismatch:
+                verdicts.append("FAIL")
+            elif correct is True and actions in sequences:
+                verdicts.append("PASS")
+            else:
+                verdicts.append("UNVERIFIED")
+        reasons = [a.get("reason") for a in attempts[1:]]
+        unjustified = sum(r not in ("user_correction", "new_hypothesis", "changed_input", "freshness")
+                          for r in reasons)
+        verdicts = verdicts or ["UNVERIFIED"]
+        cases[case] = dict(first=verdicts[0], final=verdicts[-1], retries=len(reasons),
+                           corrections=reasons.count("user_correction"), unjustified=unjustified)
+        if "FAIL" in verdicts or unjustified:
+            status = "FAIL"
+        elif "UNVERIFIED" in verdicts and status == "PASS":
+            status = "UNVERIFIED"
+    return dict(status=status, scope="workflows", cases=cases)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("records", type=Path, nargs="?")
-    parser.add_argument("--focused", action="store_true", help="Only the 18 trials for cases 6 and 8")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--focused", action="store_true", help="Only the 18 trials for cases 6 and 8")
+    mode.add_argument("--workflows", action="store_true", help="Replay selected redacted workflow attempts")
     args = parser.parse_args()
     records = json.loads(args.records.read_text()) if args.records else []
-    result = assess(records, focused=args.focused)
+    result = assess_workflows(records) if args.workflows else assess(records, focused=args.focused)
     print(json.dumps(result))
     sys.exit(0 if result["status"] == "PASS" else 2)

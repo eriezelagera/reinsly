@@ -48,6 +48,8 @@ Add the matching **Reinsly Apple** plugin from the same marketplace.
 codex plugin add reinsly-apple@reinsly
 ```
 
+If your project pins both packages, use installed Core’s `bin/reinsly` launcher to run [`reinsly verify-install`](docs/adoption.md#verify-a-marketplace-update) offline from the project root.
+
 Its [Apple workflows](plugins/reinsly-apple/skills/) cover Swift review, builds, test results, runtime debugging and release preparation. For example, a shared package change can affect both an app and its widget.
 
 > Use `reinsly-apple:validate-apple-platforms` to identify which targets consume this package. Separate what the simulator tests cover from what still needs a device.

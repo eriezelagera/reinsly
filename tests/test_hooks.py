@@ -29,6 +29,59 @@ class Events(Sandbox):
             self.assertNotIn("decision", result)
             self.assertFalse(handle(event, self.config, self.scope))
 
+    def test_routing_levels_and_repeat_suppression(self):
+        (self.root / "unit.py").touch()
+        settings = self.root / ".reinsly/config.toml"
+        for level in ("guide", "warn", "block"):
+            settings.write_text(f'schema_version=1\nenforcement.tool_routing="{level}"\n'
+                                'tools.semantic={mode="required",provider="serena"}\n'
+                                'tools.markdown={mode="required",provider="mdq"}\n'
+                                'tools.shell={mode="required",provider="rtk"}\n')
+            policy = resolve(self.root)
+            scope = Scope(str(self.root), level, "rev", "policy", self.root)
+            start = dict(self.events[0], source="startup")
+            self.assertEqual(bool(handle(start, policy, scope)), level != "guide")
+            self.assertFalse(handle(start, policy, scope))
+            for cmd, provider in [("rtk proxy rg -n '^def parse' unit.py", "Serena"),
+                                  ("rg '^## Setup' huge.md", "MDQ"), ("git status", "RTK")]:
+                with self.subTest(level=level, command=cmd):
+                    event = dict(self.events[1], tool_input={"command": cmd})
+                    results = [(handle(event, policy, scope) or {}).get("hookSpecificOutput", {})
+                               for _ in range(3)]
+                    self.assertIn(provider, str(results[0]))
+                    if level == "block":
+                        self.assertTrue(all(r.get("permissionDecision") == "deny" for r in results))
+                    else:
+                        self.assertNotIn("permissionDecision", results[0])
+                        self.assertEqual(bool(results[1]), level == "warn")
+                        if level == "warn":
+                            self.assertIn("Repeated", results[1]["additionalContext"])
+                        self.assertFalse(results[2])
+
+    def test_routing_respects_project_and_ambiguous_reads(self):
+        (self.root / "unit.py").touch()
+        def observe(config, cmd):
+            (self.root / ".reinsly/config.toml").write_text(
+                'schema_version=1\nenforcement.tool_routing="block"\n' + config)
+            event = dict(self.events[1], tool_input={"command": cmd})
+            return handle(event, resolve(self.root), self.scope)
+
+        required = 'tools.semantic={mode="required",provider="serena"}'
+        direct = "rg '^def parse' unit.py"
+        fallback = required[:-1] + ',fallback=["text-search"]}'
+        for config in ['tools.semantic.mode="disabled"', required.replace("serena", "other"),
+                       fallback.replace("required", "preferred")]:
+            self.assertIsNone(observe(config, direct))
+        self.assertEqual(observe(fallback, direct)["hookSpecificOutput"]["permissionDecision"], "deny")
+        for cmd in ("rtk git status", "rg 'parse' unit.py", "rg '^def parse' ../unit.py",
+                    "rg '^def parse' unit.py | head", "mdq '# Setup' huge.md", "git status && pwd"):
+            self.assertIsNone(observe(required, cmd))
+        advice = observe(required, "rtk proxy sed -n '12,18p' unit.py")
+        self.assertIn("Serena", advice["hookSpecificOutput"]["additionalContext"])
+        self.assertNotIn("permissionDecision", advice["hookSpecificOutput"])
+        other = fallback.replace("required", "preferred").replace("text-search", "ast-grep")
+        self.assertIn("Serena", observe(other, direct)["hookSpecificOutput"]["additionalContext"])
+
     def test_silent(self):
         for event in [{}, {"hook_event_name": "Stop"}, {**self.events[0], "source":"clear"},
                       {**self.events[1], "tool_input":{"command":"cat huge.md | head"}},
@@ -218,6 +271,9 @@ class Events(Sandbox):
     def test_command_preserves_denial_and_recovery(self):
         (self.root / ".reinsly/config.toml").write_text(
             'schema_version=1\nenforcement.tool_routing="block"\n'
+            'tools.semantic={mode="required",provider="serena"}\n'
+            'tools.markdown={mode="required",provider="mdq"}\n'
+            'tools.shell={mode="required",provider="rtk"}\n'
             'tools.apple_build.mode="required"\ntools.apple_build.provider="mobilebuildmcp"')
 
         def invoke(event, encoding="utf-8", escape=False):
@@ -232,6 +288,9 @@ class Events(Sandbox):
 
         build = dict(hook_event_name="PreToolUse", tool_name="Bash", tool_input={"command": "xcodebuild test"})
         self.assertEqual(invoke(dict(build, source="SessionStart"))["permissionDecision"], "deny")
+        (self.root / "unit.py").touch()
+        for command in ("rg '^def parse' unit.py", "rtk rg -n '^## Setup' huge.md", "git status", "cat huge.md"):
+            self.assertEqual(invoke(dict(build, tool_input={"command": command})).get("permissionDecision"), "deny")
         for encoding, escape in [("utf-8", False), ("utf-8", True), ("utf-16", False), ("utf-32", False)]:
             self.assertEqual(invoke(build, encoding, escape)["permissionDecision"], "deny")
         error = self.events[2]

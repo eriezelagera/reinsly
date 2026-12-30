@@ -12,23 +12,12 @@ import subprocess
 import sys
 
 from evaluate import MODES, assess
-from host_probe import ROOT, marketplace_parts
+from host_probe import ROOT, fingerprint
 from trial_evidence import SCENARIOS
 
 
 def snapshot():
-    """Bind the working payload, instructions, fixtures and evaluator, including new files."""
-    digest = hashlib.sha256()
-    for folder in (*marketplace_parts(ROOT), "tests", "docs", "README.md", "AGENTS.md"):
-        start = ROOT / folder
-        for path in sorted(start.rglob("*")) if start.is_dir() else [start]:
-            if path.is_symlink():
-                raise ValueError("Linked candidate resource")
-            if path.is_file() and "__pycache__" not in path.parts and path.name != ".DS_Store":
-                digest.update(str(path.relative_to(ROOT)).encode() + b"\0")
-                digest.update(str(path.stat().st_mode & 0o777).encode() + b"\0")
-                digest.update(hashlib.sha256(path.read_bytes()).digest())
-    return digest.hexdigest()
+    return fingerprint(ROOT)
 
 
 def schedule(stage):

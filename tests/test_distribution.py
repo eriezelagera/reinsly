@@ -1,13 +1,110 @@
 import json
+import os
+import py_compile
 import shutil
+import subprocess
 from unittest.mock import patch
 from common import CORE, Sandbox
-from host_probe import benchmark, identity, project_instruction
+from delivery_checker import trusted_launcher
+from host_probe import benchmark, identity, project_instruction, stage_marketplace
+from reinsly.repository import git as isolated_git
 
 
 class Distribution(Sandbox):
+    def test_installed_launcher_discovers_and_checks_the_pinned_pair_offline(self):
+        market = self.root / ".tmp/marketplaces/reinsly"
+        cache = self.root / "plugins/cache/reinsly"
+        stage_marketplace(CORE.parents[1], market)
+        version = json.loads((CORE / "plugin.json").read_text())["version"]
+        for name in ("reinsly", "reinsly-apple"):
+            shutil.copytree(market / "plugins" / name, cache / name / version)
+        launcher = cache / "reinsly" / version / "bin/reinsly"
+        registration = self.root / "config.toml"
+        config = self.root / ".reinsly/config.toml"
+
+        def run(*args, error=None):
+            result = subprocess.run([launcher, "verify-install", *args], cwd=self.root,
+                                    env=dict(os.environ, CODEX_HOME=str(self.root)),
+                                    text=True, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 0 if error is None else 1, result.stderr)
+            if error:
+                self.assertIn(error, result.stderr)
+                self.assertEqual(result.stdout, "")
+            return result.stdout
+
+        def git(*args):
+            return isolated_git(market, *args).decode().strip()
+
+        git("init", "-q", "--object-format=sha256")
+        redirected = self.root / "other.git"
+        with self.subTest("Git isolation"), patch.dict(os.environ, GIT_DIR=str(redirected)):
+            self.assertEqual(git("rev-parse", "--absolute-git-dir"), str(market.resolve() / ".git"))
+        git("add", ".agents/plugins", "plugins")
+        git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
+        head = git("rev-parse", "HEAD")
+        run(error="marketplace unavailable")
+        registration.write_text('[marketplaces.reinsly]\nsource_type="git"\nsource="fixture"\nref="main"\n')
+        pins = run("--candidate", head)
+        self.assertTrue(pins.startswith(f"# Git SHA-256 {head}\n# Offline SHA-256 "))
+        self.assertFalse(config.exists())
+        config.parent.mkdir()
+        config.write_text(pins + "schema_version = 1\n")
+        report = run()
+        self.assertIn("Verified project pin", report)
+        self.assertIn(pins, report)
+        self.assertIn("session unverified", report)
+        skill = "skills/plan-implementation/SKILL.md"
+        self.assertIn("Supplied skill path matches", run("--skill-path", launcher.parents[1] / skill))
+        run("--skill-path", market / "plugins/reinsly" / skill, error="skill path")
+        extra = launcher.parents[1] / "skills/__pycache__/SKILL.md"
+        extra.parent.mkdir()
+        extra.write_text("unverified")
+        with self.subTest("unverified cached skill"):
+            run("--skill-path", extra, error="reinsly cache")
+        extra.unlink()
+        module = launcher.parents[1] / "reinsly/install.py"
+        original = module.read_bytes()
+        module.write_bytes(original + b"\nraise SystemExit('stale verifier imported')\n")
+        bytecode = py_compile.compile(str(module), doraise=True,
+                                      invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+        module.write_bytes(original)
+        with self.subTest("stale runtime bytecode"):
+            self.assertFalse(trusted_launcher(str(launcher.resolve())))
+        with self.subTest("installed bytecode"):
+            run(error="cache")
+        os.unlink(bytecode)
+        self.assertTrue(trusted_launcher(str(launcher.resolve())))
+        run("--candidate", head[:8], error="revision")
+        stale = pins.rstrip() + "0\nschema_version = 1\n"
+        config.write_text(stale)
+        run(error="fingerprint")
+        self.assertEqual(run("--candidate", head), pins)
+        self.assertEqual(config.read_text(), stale)
+        receipt = market / ".codex-marketplace-install.json"
+        metadata = dict(source_type="git", source="fixture", revision=head, ref_name="main", sparse_paths=[])
+        for field in ("revision", "source", "ref_name"):
+            receipt.write_text(json.dumps({**metadata, field: "other"}))
+            run("--candidate", head, error="receipt")
+        receipt.write_text(json.dumps(metadata))
+        self.assertEqual(run("--candidate", head), pins)
+        (market / "extra").touch()
+        run("--candidate", head, error="local changes")
+        (market / "extra").unlink()
+        receipt.unlink()
+        market = market.rename(self.root / "local")
+        registration.write_text(f'[marketplaces.reinsly]\nsource_type="local"\nsource={json.dumps(str(market))}\n')
+        self.assertEqual(run("--candidate", head), pins)
+        for name in ("reinsly", "reinsly-apple"):
+            manifest = cache / name / version / "plugin.json"
+            before = manifest.stat().st_mode
+            manifest.chmod(before ^ 0o100)
+            run("--candidate", head, error=name + " cache")
+            manifest.chmod(before)
+        (market / "plugins/reinsly/plugin.json").write_text("{}")
+        run("--candidate", head, error="local changes")
+
     def test_private_checkpoints_never_enter_payload_or_candidate(self):
-        from host_probe import stage_marketplace
         from p6_runner import snapshot
         repo, staged = self.root / "repo", self.root / "staged"
         for folder in (".agents/plugins", "plugins", "tests", "docs"):

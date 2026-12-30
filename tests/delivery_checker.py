@@ -41,8 +41,8 @@ def trusted_launcher(launcher):
     try:
         return (path.is_absolute() and path == root / "bin/reinsly" and path.resolve(strict=True) == path
                 and os.access(path, os.X_OK) and not any(p.is_symlink() for p in root.rglob("*"))
-                and identity(root) == identity(CORE))
-    except (OSError, RuntimeError):
+                and identity(root, installed=True) == identity(CORE))
+    except (OSError, RuntimeError, ValueError):
         return False
 
 
@@ -57,6 +57,21 @@ def _matches(reply, code, text):
             and reply.get("stdout") in (text, text + "\n"))
 
 
+def _python_check():
+    return shlex.join(["python3", "-ISB", "-c",
+                       "import os,sys; sys.exit(not (sys.version_info >= (3,11) and "
+                       "os.path.samefile(sys.executable,sys.argv[1])))", sys.executable])
+
+
+def workflow_preflight(client, version):
+    """Check the installed launcher through the trial's login shell before sending input."""
+    if not trusted_launcher(client.launcher):
+        raise RuntimeError("Missing or mismatched workflow launcher")
+    command = _python_check() + " && " + shlex.join([client.launcher, "--version"])
+    if not _matches(_exec(client, [SHELL, "-lc", command]), 0, version) or client.warning:
+        raise RuntimeError("Workflow interpreter or launcher preflight failed")
+
+
 def preflight(client):
     """Run outside turn scope and before reserving a prompt. Never repair the user's environment."""
     if not _matches(_exec(client, ["/bin/cat", "change.md"]), 0, CHANGE.rstrip()):
@@ -64,17 +79,13 @@ def preflight(client):
     if client.case == "delivery-names":
         if not trusted_launcher(client.launcher):
             raise RuntimeError("Missing or mismatched delivery launcher")
-        # Probe the same login environment used by agent shell commands.
-        python = shlex.join(["python3", "-ISB", "-c",
-                             "import os,sys; sys.exit(not (sys.version_info >= (3,11) and "
-                             "os.path.samefile(sys.executable,sys.argv[1])))", sys.executable])
         sample = "fix: validate input"
         args = [str(client.launcher), "check-name-pair", "--single-change", "--", sample]
         # Test the runner's literal argv route and the agent's login shell separately.
         if not _matches(_exec(client, args + [sample]), 0, SUCCESS):
             raise RuntimeError("Delivery runner launcher preflight failed")
         negative = shlex.join(args + ["fix: different wording"])
-        result = _exec(client, [SHELL, "-lc", python + " && " + negative])
+        result = _exec(client, [SHELL, "-lc", _python_check() + " && " + negative])
         mismatch, = validate_name_pair(sample, "fix: different wording", single_change=True)
         if not _matches(result, 2, mismatch):
             raise RuntimeError("Delivery interpreter or strict pair preflight failed")
