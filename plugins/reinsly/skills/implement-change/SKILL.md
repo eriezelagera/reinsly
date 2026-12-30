@@ -7,8 +7,9 @@ description: Implement an authorized scoped change. Skip discussion-only and pla
 
 Follow [project and evidence boundaries](../../references/boundaries.md). When the project delegates phase checks, validate preflight before editing. Preserve its original evidence for postflight.
 
-1. Confirm scope, branch and dirty paths. Apply [Git naming](../../references/git-naming.md) when creating an authorized branch or commit. Trace callers and shared constraints. Preserve existing edits. If behavior changes, run a focused reproducer before editing.
-2. Make the smallest coherent patch. For governance changes, update the canonical owner, link consumers and test both intended behavior and near misses. Recheck affected targets and offline behavior. Inspect the final diff for accidental churn or sensitive data.
-3. Use validate-change for evidence. Summarize what changed and remaining risks. Stop at the agreed delivery boundary.
+1. Confirm scope, branch and dirty paths. At a phase change, recheck which constraints and permissions still apply. Follow [Git naming](../../references/git-naming.md) for authorized branches and commits. For a bug, reproduce the failure safely when feasible.
+2. Trace callers and make the smallest complete change. For governance migrations, verify the new owner handles the workflow before retiring superseded routes. Test overrides, near misses and offline safeguards. Inspect the diff for omissions, duplication and sensitive data.
+3. Before adding a test, identify the regression it catches and check existing coverage. Extend or parameterize a case when only inputs differ. Prefer observable behavior over implementation details. Keep separate tests for distinct failure modes or required independent proof.
+4. Trace the final diff to the requested behavior in the original project. If only supporting work changed, verify the original path still gets the intended result. Use [validate-change](../validate-change/SKILL.md) for evidence and report remaining gaps.
 
 Reserve managed resources before creation and finalize them on every exit. Follow the cleanup procedure in the shared boundaries above.

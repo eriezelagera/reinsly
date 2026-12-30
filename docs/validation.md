@@ -2,7 +2,7 @@
 
 ## Offline
 
-Run the README checks from the repository root. Tests use temporary synthetic projects. Keep untrusted input, production accounts and customer data out of fixtures. Use the minimum supported interpreter and the current target interpreter where available. Running Python through an environment manager requires checking which interpreter the launcher finds as well.
+Run the [applicable checks](../README.md#verify-the-checkout) from the repository root. Tests use temporary synthetic projects. Keep untrusted input, production accounts and customer data out of fixtures. Use the minimum supported interpreter and the current target interpreter where available. Running Python through an environment manager requires checking which interpreter the launcher finds as well.
 
 | Command or check | What it establishes |
 |---|---|
@@ -100,6 +100,19 @@ Postflight uses the same fields with `phase` set to `postflight`, the final cand
 Independent review also needs a `review` object with opaque `author`, `reviewer` and `provenance` identifiers, boolean `fresh`, `eligible` and `isolated` and integer `outstanding` for unresolved blockers. Keep original records private. Distinct labels alone cannot prove independence.
 
 A trusted project caller may pass `verify(phase, scope_id, candidate, check_id, envelope_digest)` to `validation.project_report`. Require an exact match against independent local records before returning True. The digest is `state.digest(record)` over that phase’s entire envelope. Verify role identity, permissions, freshness, provenance, required model evidence and findings for `independent_review`, explicit authorization for `direction`, and original pre-edit identity and timing for `timing` when postflight links a nonempty preflight. An empty preflight row requires no review. Its original snapshot must match the independently supplied base or receive a separate `timing` verification from the project. Dirty candidates use `HEAD_OID+DELTA_SHA256` and require `delta` verification against the actual frozen working snapshot. When supplied, the verifier also evaluates every declared check and can veto even advisory results. Without it, ordinary check IDs carry supplied structural evidence only. The shell command cannot attest external facts. Keep project validators effective even when shared evidence passes.
+
+### Independent review before shipping
+
+Keep one dispatch owner. A local shipping workflow may delegate the review step to [prepare-delivery](../plugins/reinsly/skills/prepare-delivery/SKILL.md) while retaining its role, thresholds, authority checks and private records. If the project already dispatched the review, pass its result through the local verifier. Ordinary validation, hooks and configuration never launch agents.
+
+For a project with a Python runner, `validation.review_for_delivery` is the optional dispatch route for a mandatory v2 final review. Use it only after project authorization, including permission to delegate. Do not also launch through the host skill.
+
+```python
+report = review_for_delivery(config, candidate, evidence, base=base, scope_id=scope_id,
+                             risk=risk, verify=verify, invoke=project_reviewer)
+```
+
+Supply the current postflight envelope including the original preflight. Omit an absent review check. The pending envelope remains blocked. The runner calls `project_reviewer` once only if the missing review is the sole blocker, with the five keyword arguments `base`, `candidate`, `scope_id`, `risk` and `policy_digest`. The project must reconcile prior attempts, enforce read-only isolation, and return a `Path` to complete evidence for revalidation. Return `None` if unavailable. Reuse the verified envelope on subsequent checks. Only a passing report satisfies this step, subject to local vetoes.
 
 ### Handoff on confirmed expiry
 

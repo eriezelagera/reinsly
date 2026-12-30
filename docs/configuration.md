@@ -29,6 +29,7 @@ Resolve each leaf in order. Shipped default → optional explicit `--personal FI
 | enforcement.tool_routing | guide, warn, block |
 | enforcement.validation | adaptive, required |
 | continuity.owner | auto, provider, reinsly, none |
+| continuity.checkpoint_dir | Optional project-only [private task directory](../plugins/reinsly/references/checkpoints.md), e.g. `.agents/local`. Relative to the owning checkout. Independent of reminder ownership. |
 | session.auto_title | Boolean, off by default. Enables task-based titles on the active local Codex thread. |
 | communication.verbosity | concise, standard, detailed |
 | communication.prefer_tables, communication.summary | Boolean, default on |

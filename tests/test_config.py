@@ -12,6 +12,26 @@ class Settings(Sandbox):
         (self.dir / "profiles").mkdir(parents=True)
         self.file = self.dir / "config.toml"
 
+    def test_checkpoint_location_is_optional_and_project_owned(self):
+        key = "continuity.checkpoint_dir"
+        self.assertIsNone(resolve(self.root).get(key))
+        for folder in (".agents/local", ".git/example-checkpoints"):
+            self.file.write_text(f'schema_version=1\ncontinuity.owner="none"\n{key}="{folder}"')
+            config = resolve(self.root)
+            self.assertEqual(config.get(key), folder)
+            self.assertEqual(config.get("continuity.owner"), "none")
+            self.assertFalse((self.root / folder).exists())
+        with self.assertRaises(ConfigError):
+            resolve(self.root, {"continuity": {"checkpoint_dir": "private"}})
+        (self.dir / "profiles/locality.toml").write_text(f'{key}="private"')
+        self.file.write_text('schema_version=1\nprofiles=["local/locality"]')
+        with self.assertRaises(ConfigError):
+            resolve(self.root)
+        for bad in ("", ".", "../escape", "a/../b", "/tmp", "a//b", "a/", "~", "a\\b", "a/*", ".git"):
+            self.file.write_text(f"schema_version=1\n{key}='{bad}'")
+            with self.subTest(bad=bad), self.assertRaises(ConfigError):
+                resolve(self.root)
+
     def test_defaults_and_layers(self):
         self.assertEqual(resolve(self.root).get("hooks.stop"), False)
         (self.dir / "profiles/apple.toml").write_text(

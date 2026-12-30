@@ -10,7 +10,7 @@ from common import BIN, Sandbox, nested_fixture
 from reinsly.config import resolve
 from reinsly.hooks import session_scope
 from reinsly.session_limit import limit
-from reinsly.validation import project_report, validate_project
+from reinsly.validation import project_report, review_for_delivery, validate_project
 
 POLICY = '''schema_version=1
 [governance]
@@ -99,6 +99,88 @@ class Governance(Sandbox):
             self.assertTrue(self.check(changed, verify))
         for pre in (None, dict(data["preflight"], status="fail"), dict(data["preflight"], risk="low")):
             self.assertTrue(self.check(dict(data, preflight=pre), verify))
+
+    def delivery(self, data, invoke, verify=lambda *args: True):
+        self.proof.write_text(json.dumps(data))
+        return review_for_delivery(self.config, self.head, self.proof, base=self.head,
+                                   risk=data["risk"], scope_id="feature", verify=verify, invoke=invoke)
+
+    def test_delivery_dispatch_and_exact_reuse(self):
+        signed = self.envelope("high")
+        pending = copy.deepcopy(signed)
+        pending["checks"].pop()
+        checked = self.root.resolve() / "reviewed.json"
+        checked.write_text(json.dumps(signed))
+        invoke = Mock(return_value=checked)
+        self.assertEqual(self.delivery(pending, invoke)["status"], "PASS")
+        invoke.assert_called_once_with(base=self.head, candidate=self.head, scope_id="feature",
+                                       risk="high", policy_digest=self.config.policy_digest())
+        self.assertEqual(self.delivery(signed, invoke)["status"], "PASS")
+        self.assertEqual(self.delivery(self.envelope("low"), invoke)["status"], "PASS")
+        invoke.assert_called_once()
+
+    def test_delivery_keeps_the_original_preflight(self):
+        pending = self.envelope("high")
+        pending["checks"].pop()
+        for change in ("reason", "source"):
+            with self.subTest(change=change):
+                reviewed = self.envelope("high")
+                if change == "reason":
+                    reviewed["reason_code"] = reviewed["preflight"]["reason_code"] = "other"
+                else:
+                    reviewed["preflight"]["checks"][0]["source"] = "other"
+                # Both histories are valid in isolation. Dispatch may replace the file in place.
+                self.assertFalse(self.check(reviewed, lambda *args: True))
+
+                def replace(**kwargs):
+                    self.proof.write_text(json.dumps(reviewed))
+                    return self.proof
+
+                self.assertEqual(self.delivery(pending, replace)["status"], "BLOCKED")
+
+    def test_delivery_never_bypasses_prior_gates(self):
+        pending = self.envelope("high")
+        pending["checks"].pop()
+        invoke = Mock()
+        for data in (dict(pending, preflight=None), dict(pending, checks=[]),
+                     dict(pending, status="fail"), dict(pending, scope_id="other")):
+            self.assertEqual(self.delivery(data, invoke)["status"], "BLOCKED")
+        for verify in (None, lambda *args: False):
+            self.assertEqual(self.delivery(pending, invoke, verify)["status"], "BLOCKED")
+        self.assertEqual(self.delivery(pending, None)["status"], "BLOCKED")
+        self.assertEqual(self.delivery(self.envelope("high"), invoke,
+                                       lambda *args: args[3] != "independent_review")["status"], "BLOCKED")
+        self.file.write_text(POLICY.replace("required", "advisory"))
+        self.config = resolve(self.repo)
+        pending = self.envelope("high")
+        pending["checks"].pop()
+        self.assertEqual(self.delivery(pending, invoke)["status"], "ADVISORY")
+        invoke.assert_not_called()
+
+    def test_delivery_rechecks_reviewer_and_candidate_without_retry(self):
+        signed = self.envelope("high")
+        pending = copy.deepcopy(signed)
+        pending["checks"].pop()
+        failed = Mock(side_effect=RuntimeError("private diagnostic"))
+        report = self.delivery(pending, failed)
+        self.assertEqual(report["status"], "BLOCKED")
+        self.assertNotIn("private diagnostic", str(report))
+        failed.assert_called_once()
+        checked = self.root.resolve() / "reviewed.json"
+        for field, value in (("reviewer", "one"), ("isolated", False), ("outstanding", 1)):
+            bad = copy.deepcopy(signed)
+            bad["checks"][-1]["review"][field] = value
+            checked.write_text(json.dumps(bad))
+            self.assertEqual(self.delivery(pending, Mock(return_value=checked))["status"], "BLOCKED")
+        checked.write_text(json.dumps(signed))
+        self.assertEqual(self.delivery(pending, Mock(return_value=checked),
+                                       lambda *args: args[3] != "independent_review")["status"], "BLOCKED")
+
+        def drift(**kwargs):
+            (self.repo / "new.py").write_text("changed")
+            return checked
+
+        self.assertEqual(self.delivery(pending, drift)["status"], "BLOCKED")
 
     def test_strict_and_advisory(self):
         self.assertEqual(self.cli().returncode, 2)

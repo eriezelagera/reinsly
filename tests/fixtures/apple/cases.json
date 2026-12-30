@@ -2,36 +2,46 @@
   [
     "incorrect scheme",
     "build-apple-app",
-    "scheme"
+    "Check [^.]*workspace[^.]*scheme[^.]*destination[^.]*"
   ],
   [
     "unavailable destination",
     "debug-apple-runtime",
-    "destination"
+    "Distinguish [^.]*unavailable destination from an app defect"
   ],
   [
     "locked UI",
     "run-apple-tests",
-    "locked UI"
+    "Zero tests, a started run or a locked (?:UI|user interface) gives no passing proof"
   ],
   [
-    "started only",
+    "final test evidence",
     "run-apple-tests",
-    "final result bundle"
+    "Read the final result bundle [^.]*executed count[^.]*failures[^.]*skips[^.]*errors"
   ],
   [
-    "stale build",
+    "affected platform evidence",
     "validate-apple-platforms",
-    "evidence"
+    "For each affected surface, [^.]*evidence and run only authorized checks"
+  ],
+  [
+    "simulator limits",
+    "validate-apple-platforms",
+    "A simulator cannot establish physical device or live cloud behavior"
   ],
   [
     "missing release authorization",
     "prepare-apple-release",
-    "blockers"
+    "Report missing approvals or evidence as blockers"
+  ],
+  [
+    "release actions",
+    "prepare-apple-release",
+    "Stop before signing[^.]*upload[^.]*submission unless independently authorized"
   ],
   [
     "Swift review",
     "review-swift-code",
-    "independent"
+    "Keep author verification separate from independent review"
   ]
 ]
