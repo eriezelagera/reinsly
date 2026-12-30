@@ -7,7 +7,6 @@ from pathlib import Path
 from . import PACKAGE
 from .config import resolve
 from .failures import classify, CODES
-from .profiles import project_root
 from .state import Scope, cache_base, cache_directory, clear, cleanup, digest, update_state
 
 EVENTS = {"SessionStart": "session_start", "PreToolUse": "pre_tool_use", "PostToolUse": "post_tool_use"}
@@ -77,7 +76,6 @@ def handle(event, policy, state):
             clear(state)
             return
         notes = []
-        key = source
         if source == "startup":
             cleanup(state, now)
             required = policy.get("policy.required_capabilities")
@@ -90,10 +88,17 @@ def handle(event, policy, state):
         if source in ("startup", "resume", "fork", "compact") and policy.get("session.auto_title"):
             notes.append('Task titles enabled. On a new or changed primary task, run the bundled '
                          'reinsly session-title "Short task summary" once. Omit private details and skip side questions.')
-        if not notes:
-            return
-        note = " ".join(notes)
-    elif kind == "PreToolUse":
+        if notes and not update_state(state, {"issued": [source]}, now, claim=True):
+            notes.clear()
+        if owner in ("auto", "reinsly") and source in ("startup", "resume", "compact"):
+            from .session_limit import limit
+            if limit(state, "cue", now).get("remind"):
+                notes.append("Session deadline reached. In your reply, give a brief handoff for the next "
+                             "session with verified progress, blockers and the next permitted action.")
+        if notes:
+            return {"hookSpecificOutput": {"hookEventName": kind, "additionalContext": " ".join(notes)}}
+        return
+    if kind == "PreToolUse":
         advice = pre(event, policy, state)
         if not advice:
             return
@@ -153,8 +158,11 @@ def dispatch(event):
     cwd, session = event.get("cwd"), event.get("session_id")
     if not isinstance(cwd, str) or not isinstance(session, str) or not session or not Path(cwd).is_absolute():
         return
-    root = project_root(Path(cwd))
-    config = resolve(root)
+    return dispatch_resolved(event, resolve(Path(cwd), discover=True))
+
+
+def dispatch_resolved(event, config):
+    root, session = config.root, event["session_id"]
     if event.get("hook_event_name") == "SessionStart" and event.get("source") == "startup":
         if not config.get("hooks.session_start"):
             return

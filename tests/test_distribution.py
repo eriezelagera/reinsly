@@ -43,3 +43,18 @@ class Distribution(Sandbox):
             stage(source, copy, version, alternate=False)
             self.assertEqual(identity(copy), identity(source))
 
+
+    def test_same_version_bytes_modes_and_rollback(self):
+        from common import APPLE
+        from host_probe import stage
+        for source in (CORE, APPLE):
+            copy = self.root / source.name
+            stage(source, copy, "0.1.0", alternate=False)
+            initial = identity(copy)
+            stage(source, copy, "0.1.0", alternate=True)
+            self.assertNotEqual(initial, identity(copy))
+            stage(source, copy, "0.1.0", alternate=False)
+            self.assertEqual(initial, identity(copy))
+            file = copy / "plugin.json"
+            file.chmod(file.stat().st_mode ^ 0o100)
+            self.assertNotEqual(initial, identity(copy))

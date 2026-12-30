@@ -43,6 +43,21 @@ class Evidence(Sandbox):
         file.write_text('schema_version=1\n[tools.shell]\nmode="required"\nprovider="rtk"')
         config = resolve(self.root)
         for status, expected in (("operational", []), ("available", ["Required capability unverified: shell"])):
-            observed = {"rtk": Observation(status)}
+            observed = {"rtk": Observation(status, ("rtk",))}
             self.assertEqual(validate_project(config, None, None, observations=observed), expected)
 
+
+    def test_cleanup_cli_proof_and_config_errors(self):
+        file = self.root / ".reinsly/config.toml"
+        file.parent.mkdir()
+        cmd = [BIN, "--root", self.root, "validate", "--scope", "project", "--json"]
+        for mode, code, status in [("off", 0, "PASS"), ("required", 2, "BLOCKED"),
+                                   ("advisory", 0, "ADVISORY"), ("auto", 3, "ERROR")]:
+            file.write_text(f'schema_version=1\ncleanup.mode="{mode}"')
+            result = subprocess.run(cmd, capture_output=True)
+            self.assertEqual(result.returncode, code)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["status"], status)
+            self.assertEqual("cleanup" in report, mode in ("advisory", "required"))
+        for extra in (["--run-id", "../path"], ["--scope", "package", "--require-cleanup"]):
+            self.assertEqual(subprocess.run(cmd + extra, capture_output=True).returncode, 2)

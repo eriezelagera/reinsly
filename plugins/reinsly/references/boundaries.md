@@ -6,6 +6,8 @@ Follow project tool routing. Prefer RTK for compact shell output, MDQ for sectio
 
 Reuse verified results and avoid duplicate prompts. For recurring work such as monitoring logs or querying an API, save one reusable script in the approved project tools location. Keep credentials outside scripts. Start the task once and watch it with a read-only check, a deadline and explicit terminal states. Reconcile uncertain writes before any retry.
 
-Give each run its own temporary directory. Clean it on success, error or cancellation. Keep scripts, requested outputs, recovery evidence and existing edits. Report cleanup failures and leave anything of uncertain ownership alone.
+Give each run its own temporary directory. Use the project’s approved owner to reserve resources before creation, bind exact identities and track consumers. Keep reusable scripts, requested outputs, release and recovery evidence and existing edits. Separate protected outputs from scratch at creation.
+
+Clean up on success, error or cancellation. Restore borrowed state only when authorized and unchanged by others. Remove only verified disposable resources after consumers finish. Preserve uncertain items. On resume inspect open obligations before proceeding. If a required runner is missing, stop before allocation. Validate completion independently and report unresolved counts, resource classes and the next safe action without private identifiers. A successful operation can still have blocked cleanup.
 
 Use doctor on demand or after a recognized infrastructure failure. Stop the affected operation if a required route is unavailable. Keep author checks, independent review and live acceptance separate. Never treat past context as current authorization.

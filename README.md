@@ -21,6 +21,8 @@ Start with **Reinsly** for everyday development. Add **Reinsly Apple** for nativ
 | [Check readiness](plugins/reinsly/skills/validate-change/SKILL.md) | “What passed for this revision, and what still needs proof?” | Separate results for builds, tests, runtime behavior and deployment. |
 | [Prepare delivery](plugins/reinsly/skills/prepare-delivery/SKILL.md) | “Draft a commit subject and PR title. Check both.” | Proposed wording and any unresolved delivery requirements. |
 
+For [managed cleanup](docs/validation.md#managed-cleanup), a project runner can track temporary files and disposable simulators, restore borrowed settings and verify what remains. Your project decides what evidence to keep. Installation alone never starts a cleanup job.
+
 ## Get started
 
 Use a Codex host with plugin support. The local tools require Python 3.11+ and use only the standard library. Testing focuses on macOS.
@@ -60,6 +62,10 @@ Two repositories can share a delivery workflow and require different PR titles o
 | [Tool routing](docs/configuration.md) | Choose preferred or required tools for code navigation, context reuse, Markdown, shell output and Apple builds. |
 | [Optional hooks](docs/validation.md#hook-boundaries) | Get guidance on large log reads or a diagnostic after a recognized tool failure. |
 | [Local checks](docs/validation.md#local-tools) | Trace a setting to its source, check available tools or validate proposed names without starting a Codex turn. |
+
+### Delegate a check
+
+With [optional project settings](docs/configuration.md#project-checks), choose review requirements by risk, count production changes, validate a team’s naming suffix or describe another tool. Use `explain --risk high` for a configured level to see which checks apply before and after edits. [Evidence checks](docs/validation.md#project-evidence) distinguish supplied results from independent verification. Your project keeps its existing safety and approval gates.
 
 ## Try the local tools
 

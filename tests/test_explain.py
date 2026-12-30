@@ -27,3 +27,10 @@ class Explain(Sandbox):
         bad = subprocess.run(cmd, cwd=nested, capture_output=True, text=True)
         self.assertEqual(bad.returncode, 3)
         self.assertNotIn("secret", bad.stderr)
+
+    def test_cleanup_origin(self):
+        folder = self.root / ".reinsly"
+        folder.mkdir()
+        (folder / "config.toml").write_text('schema_version=1\ncleanup.manual=["simulator"]')
+        report = subprocess.check_output([BIN, "--root", self.root, "explain", "--overrides", "--json"])
+        self.assertEqual(json.loads(report)["settings"]["cleanup.manual"]["source"], "project")

@@ -14,14 +14,20 @@ SKILLS = {
 }
 
 
-def validate_name(kind, value, actual=None):
+def validate_name(kind, value, actual=None, *, suffix=None):
     """Check the shared naming defaults and an optional exact readback."""
     if kind == "branch":
         if not re.fullmatch(r"(?:feat|fix|hotfix|chore|release)/[a-z0-9]+(?:-[a-z0-9]+)*", value):
             return ["Expected a purpose prefix and lowercase hyphenated branch description"]
     elif kind in ("commit", "pr-title"):
+        if suffix:
+            if not value.endswith(" " + suffix) or value.count(suffix) != 1:
+                return ["Expected exactly one terminal project suffix"]
+            subject = value[:-(len(suffix) + 1)]
+        else:
+            subject = value
         pattern = r"[a-z][a-z0-9-]*(?:\([a-z0-9][a-z0-9._/-]*\))?!?: \S(?:.*\S)?"
-        if not value.isprintable() or not re.fullmatch(pattern, value):
+        if not subject.isprintable() or not re.fullmatch(pattern, subject):
             return ["Expected a one-line Conventional Commit subject with a lowercase type and optional scope"]
     else:
         return ["Unknown naming target"]
@@ -30,10 +36,10 @@ def validate_name(kind, value, actual=None):
     return []
 
 
-def validate_name_pair(commit, pr_title, *, single_change=False):
+def validate_name_pair(commit, pr_title, *, single_change=False, suffix=None):
     """Shared defaults only. A saved-value comparison remains a separate check."""
     issues = [f"{kind}: {issue}" for kind, value in (("commit", commit), ("pr-title", pr_title))
-              for issue in validate_name(kind, value)]
+              for issue in validate_name(kind, value, suffix=suffix)]
     if single_change and not issues and commit != pr_title:
         issues.append("Single-change PR title differs from the commit subject")
     return issues
@@ -57,18 +63,60 @@ def check_skills(root, name):
                 raise ValueError("Broken reference")
 
 
-def validate_project(config, candidate, evidence, *, observations=None, deep=False):
+def validate_project(config, candidate, evidence, **options):
+    return project_report(config, candidate, evidence, **options)["issues"]
+
+
+def _policy_current(config, expected):
+    from .config import resolve
+    try:
+        return (config.policy_digest() == expected
+                and resolve(config.root, config.personal).policy_digest() == expected)
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
+def project_report(config, candidate, evidence, *, observations=None, deep=False,
+                   require_session_limit=False, handoff=None, verify_handoff=None,
+                   require_cleanup=False, run_id=None, cleanup_scope=None, cleanup_project=None,
+                   verify_cleanup=None, **context):
     issues = []
-    from .config import CAPS
+    warnings = []
+    policy = config.policy_digest()
+    mode = config.get("governance.mode", "off")
+    report = dict(issues=issues, warnings=warnings, mode=mode, external_policy="unverified")
+
+    def changed_policy():
+        from .cleanup import unavailable
+        issues.append("Project policy changed or could not be verified. Resolve settings again.")
+        report.update(status="BLOCKED", cleanup=unavailable("binding_changed"))
+        report.pop("handoff", None)
+        return report
+
+    if not _policy_current(config, policy):
+        return changed_policy()
+
     from .capabilities import select
     from .doctor import observe
-    for cap in CAPS:
+    for cap in config.capabilities:
         if config.get(f"tools.{cap}.mode") != "required":
             continue
         proof = observations if observations is not None else observe(deep, config=config, scope=cap)
         if select(cap, config, proof).status != "operational":
             issues.append(f"Required capability unverified: {cap}")
-    if evidence is not None or config.get("enforcement.validation") == "required":
+    strict = config.get("enforcement.validation") == "required"
+    cleanup_mode = config.get("cleanup.mode", "off")
+    managed = cleanup_mode != "off" or require_cleanup or run_id is not None
+    if mode != "off":
+        from .governance import assess
+        problems = assess(config, candidate, evidence, vetoes=issues, **context)
+        if mode == "required" or strict:
+            issues.extend(problems)
+        else:
+            warnings.extend(problems)
+    elif any(value is not None for key, value in context.items() if not (managed and key == "phase")):
+        issues.append("Governance is disabled for this project")
+    elif evidence is not None or strict:
         try:
             if not candidate or not evidence or not evidence.is_file() or evidence.stat().st_size > 65536:
                 raise ValueError
@@ -79,7 +127,41 @@ def validate_project(config, candidate, evidence, *, observations=None, deep=Fal
                 raise ValueError
         except (ValueError, OSError, RecursionError):
             issues.append("Missing, malformed, failed or mismatched candidate evidence")
-    return issues
+    if managed and context.get("phase") == "preflight":
+        if require_cleanup or run_id is not None:
+            issues.append("Cleanup completion requires postflight")
+    elif managed:
+        from .cleanup import evaluate, unavailable
+        from .resources import inspect_run
+        try:
+            data = inspect_run(config.root, run_id)
+            cleanup = evaluate(config, data, candidate=candidate, scope_id=context.get("scope_id") or cleanup_scope,
+                               run_id=run_id, project=cleanup_project, verify=verify_cleanup)
+            if cleanup["status"] == "PASS" and inspect_run(config.root, run_id) != data:
+                cleanup = unavailable("binding_changed")
+        except (ValueError, OSError, TypeError, RecursionError):
+            cleanup = unavailable()
+        report["cleanup"] = cleanup
+        if cleanup["status"] != "PASS":
+            mandatory = (strict or require_cleanup or cleanup_mode == "required" or cleanup_mode == "off"
+                         or "project_veto" in cleanup["reasons"] or "binding_changed" in cleanup["reasons"])
+            target = issues if mandatory else warnings
+            target.append("Cleanup incomplete. Reconcile the private run with its owner. "
+                          + ", ".join(cleanup["reasons"]))
+    if context.get("phase") or require_session_limit:
+        from .session_limit import run_limit
+        status = run_limit(config.root, config, "status")["status"]
+        report["session_limit"] = status
+        if status == "due" or (require_session_limit and status != "active"):
+            issues.append("Session deadline due or freshness unverified")
+    report["status"] = "BLOCKED" if issues else "ADVISORY" if warnings else "PASS"
+    if require_session_limit is True and report.get("session_limit") == "due":
+        from .session_limit import _format_handoff
+        report["handoff"] = _format_handoff(config, candidate, context.get("scope_id"),
+                                            handoff, verify_handoff)
+    if not _policy_current(config, policy):
+        return changed_policy()
+    return report
 
 
 def contained(root, relative):
@@ -113,7 +195,8 @@ def manifest(root):
             ("profiles", "toml", "default apple strict"),
             ("adapters", "toml", "rtk mdq context-mode mobilebuildmcp serena"),
             ("reinsly", "py", "__init__ __main__ capabilities cli config doctor explain failures "
-             "hook_entry hooks log_compare log_reads monitor profiles session_title state validation"),
+             "governance hook_entry hooks log_compare log_reads monitor profiles repository "
+             "cleanup ledger resources scratch session_limit session_title size state validation"),
         ):
             for resource in names.split():
                 target = contained(root, f"{directory}/{resource}.{suffix}")
@@ -137,6 +220,11 @@ def manifest(root):
     elif ((root / "hooks/hooks.json").exists() or "hooks" in meta
           or "hooks" in meta.get("extensions", {}).get("com.openai", {})):
         raise ValueError("Only core owns hooks")
+    else:
+        for name in ("resources.py", "references/resource-lifecycle.md"):
+            target = contained(root, name)
+            if not target.is_file() or not target.stat().st_size:
+                raise ValueError("Missing Apple lifecycle support")
     check_skills(root, meta["name"])
     return meta
 

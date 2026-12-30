@@ -1,15 +1,95 @@
 """Isolated interpreter entry point. Ignore malformed and oversized events."""
-import json
 import sys
+
+
+def needs_dispatch_check(data):
+    """Reject only definite no-ops before paying for the JSON decoder."""
+    # Escapes and wide encodings can hide any literal. MCP successes can
+    # reset suppression even when they produce no output.
+    if b"\\" in data or b"\0" in data or b"SessionStart" in data or b"mcp__" in data:
+        return True
+    if b"PreToolUse" in data and any(token in data for token in (b"cat ", b"xcodebuild ", b".log")):
+        return True
+    if b"PostToolUse" in data:
+        # Only a unique, unambiguous zero can rule out a Bash 127 here.
+        key = b'"exit_code"'
+        if data.count(key) != 1:
+            return True
+        value = data.partition(key)[2].lstrip().removeprefix(b":").lstrip()
+        return not value.startswith((b"0,", b"0}"))
+    return False
+
+
+def plain_startup(data):
+    """Recognize only small ASCII objects with unescaped strings and simple counts.
+
+    Any ambiguity defers to json.loads. This subset can only prove a no-op.
+    """
+    if len(data) > 4096 or b'"SessionStart"' not in data or b"\\" in data or not data.isascii():
+        return None
+    text = data.decode("ascii").strip(" ")
+    if not text.isprintable():
+        return None
+
+    def take(token):
+        nonlocal text
+        if not text.startswith(token):
+            raise ValueError
+        text = text[1:].lstrip(" ")
+
+    def string():
+        nonlocal text
+        if not text.startswith('"'):
+            raise ValueError
+        value, end, rest = text[1:].partition('"')
+        if not end:
+            raise ValueError
+        text = rest.lstrip(" ")
+        return value
+
+    def fields(nested=False):
+        nonlocal text
+        take("{")
+        result = {}
+        while True:
+            key = string()
+            if key in result:
+                raise ValueError
+            take(":")
+            if text.startswith('"'):
+                result[key] = string()
+            elif not nested and text.startswith("{"):
+                result[key] = fields(True)
+            else:
+                rest = text.lstrip("0123456789")
+                digits = text[:len(text) - len(rest)]
+                if not digits or len(digits) > 9 or (digits.startswith("0") and digits != "0"):
+                    raise ValueError
+                result[key] = int(digits)
+                text = rest.lstrip(" ")
+            if text.startswith("}"):
+                take("}")
+                return result
+            take(",")
+
+    try:
+        event = fields()
+    except ValueError:
+        return None
+    if not text and event.get("hook_event_name") == "SessionStart":
+        return event
 
 
 def main():
     if sys.version_info < (3, 11):
         return
     data = sys.stdin.buffer.read(131073)
-    if len(data) > 131072:
+    if len(data) > 131072 or not needs_dispatch_check(data):
         return
-    event = json.loads(data)
+    event = plain_startup(data)
+    if event is None:
+        import json
+        event = json.loads(data)
     if not isinstance(event, dict):
         return
     kind = event.get("hook_event_name")
@@ -27,10 +107,28 @@ def main():
             return
     elif kind != "SessionStart":
         return
-    from pathlib import Path
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from reinsly.hooks import dispatch
-    response = dispatch(event)
+    session = event.get("session_id")
+    if not isinstance(session, str) or not session:
+        return
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+    if kind == "SessionStart":
+        from reinsly.profiles import ProjectFiles, simple_opt_out
+        cwd = event.get("cwd")
+        if not isinstance(cwd, str) or not os.path.isabs(cwd):
+            return
+        with ProjectFiles() as files:
+            files.select(cwd, discover=True)
+            if simple_opt_out(files.settings):
+                return
+            from reinsly.config import resolve_project
+            config = resolve_project(files)
+        import json
+        from reinsly.hooks import dispatch_resolved
+        response = dispatch_resolved(json.loads(data), config)
+    else:
+        from reinsly.hooks import dispatch
+        response = dispatch(event)
     if response:
         print(json.dumps(response))
 

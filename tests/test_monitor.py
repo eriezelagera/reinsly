@@ -37,3 +37,15 @@ class Monitor(Sandbox):
             with self.assertRaises(ValueError):
                 wait_for(command, timeout, interval)
         self.assertEqual(wait_for([sys.executable, "-c", "import time; time.sleep(10)"], 1, 1), 124)
+
+    def test_group_in_use_preserves_directory_and_verdict(self):
+        import io
+        from contextlib import redirect_stderr
+        from reinsly.monitor import probe
+        stderr = io.StringIO()
+        with patch("tempfile.tempdir", str(self.root)), patch("os.killpg") as signal, redirect_stderr(stderr):
+            self.assertEqual(probe([sys.executable, "-c", "raise SystemExit(4)"], 5), 4)
+        self.assertEqual(signal.call_count, 1)
+        self.assertEqual(signal.call_args.args[1], 0)
+        self.assertEqual(len(list(self.root.iterdir())), 1)
+        self.assertIn("unverified cleanup", stderr.getvalue())
