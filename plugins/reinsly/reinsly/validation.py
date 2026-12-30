@@ -223,7 +223,7 @@ def manifest(root):
             ("profiles", "toml", "default apple strict"),
             ("adapters", "toml", "rtk mdq context-mode mobilebuildmcp serena"),
             ("reinsly", "py", "__init__ __main__ capabilities cli config doctor explain failures "
-             "governance hook_entry hooks log_compare log_reads monitor profiles repository "
+             "governance hook_entry hooks install log_compare log_reads monitor profiles repository "
              "cleanup ledger resources scratch session_limit session_title size state validation"),
         ):
             for resource in names.split():
@@ -257,23 +257,30 @@ def manifest(root):
     return meta
 
 
+def marketplace_sources(root):
+    """Resolve the two declared package roots without importing marketplace code."""
+    catalog = json.loads(contained(root, ".agents/plugins/marketplace.json").read_text())
+    entries = catalog["plugins"]
+    if catalog["name"] != "reinsly" or sorted(e["name"] for e in entries) != sorted(NAMES):
+        raise ValueError("Expected one entry per plugin")
+    sources = {}
+    for entry in entries:
+        name = entry["name"]
+        source = entry["source"]
+        if source != {"source": "local", "path": f"./plugins/{name}"}:
+            raise ValueError("Incorrect marketplace source")
+        sources[name] = contained(root, source["path"])
+    return sources
+
+
 def validate_package(root: Path) -> list[str]:
     try:
         if (root / "plugin.json").exists():
             manifest(root)
             return []
-        file = contained(root, ".agents/plugins/marketplace.json")
-        catalog = json.loads(file.read_text())
-        entries = catalog["plugins"]
-        if catalog["name"] != "reinsly" or sorted(e["name"] for e in entries) != sorted(NAMES):
-            return ["Expected one entry per plugin"]
         versions = set()
-        for entry in entries:
-            name = entry["name"]
-            source = entry["source"]
-            if source != {"source": "local", "path": f"./plugins/{name}"}:
-                return ["Incorrect marketplace source"]
-            meta = manifest(contained(root, source["path"]))
+        for name, source in marketplace_sources(root).items():
+            meta = manifest(source)
             if meta["name"] != name:
                 return ["Plugin name mismatch"]
             versions.add(meta["version"])

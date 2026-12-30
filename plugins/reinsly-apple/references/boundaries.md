@@ -1,5 +1,7 @@
 # Apple evidence boundaries
 
+Check the actual target and supported OS versions before recommending a workaround or restriction. Separate observed behavior from assumptions and risks. Prefer native capabilities. Explain the verified gap or explicit requirement and what the workaround would cost or disable.
+
 ## Optional Peekaboo observation
 
 Only for requested macOS UI evidence, verify the exact app and window, visible host operations and relevant permissions first. Use scoped accessibility inspection for labels or control state. Layout needs a scoped visual observation. Avoid unrelated windows and private content. Never elevate privileges, grant permissions, interact with controls, submit content externally or retain raw captures through this procedure.

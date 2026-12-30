@@ -12,7 +12,8 @@ import tempfile
 import threading
 import time
 
-from delivery_checker import agent_attempt, delivery_environment, finish_checks, preflight
+from delivery_checker import agent_attempt, delivery_environment, finish_checks, preflight, workflow_preflight
+from evaluate import WORKFLOWS
 from host_probe import ROOT, NAMES, hook_evidence, identity, project_instruction
 from trial_commands import CommandPlan
 from trial_delivery import DELIVERY_CASES, check_delivery, check_source, read_change
@@ -118,6 +119,50 @@ def delivery_server(binary, cwd, home, scratch, *, core_enabled=True):
             yield client
 
 
+def _isolated_profile(home):
+    active = (Path.home() / ".codex", Path(os.environ.get("CODEX_HOME", "~/.codex")).expanduser())
+    return (home.is_dir() and home.resolve() == home and home.stat().st_uid == os.getuid()
+            and not home.stat().st_mode & 0o077
+            and not any(path.exists() and home.samefile(path) for path in active))
+
+
+@contextmanager
+def workflow_server(binary, cwd, home, scratch, case, model, effort):
+    """Prepare one focused workflow in a disposable profile. No prompt is sent here."""
+    workspace, parent = cwd.resolve(), scratch.resolve()
+    require(case in WORKFLOWS and _isolated_profile(home) and workspace.is_dir()
+            and parent in workspace.parents and parent in home.parents
+            and not any(home.samefile(p) for p in (workspace, *workspace.parents))
+            and not any(workspace.samefile(p) for p in home.parents),
+            "Expected disposable workflow paths")
+    version = json.loads((ROOT / "plugins/reinsly/plugin.json").read_text())["version"]
+    with delivery_environment(scratch) as (shell_home, path):
+        with server(binary, workspace, home, shell_home, "hooks", shell_path=path) as client:
+            client.workspace = workspace
+            client.launcher = str(home / "plugins/cache/reinsly/reinsly" / version / "bin/reinsly")
+            client.prepare(client.workspace, "hooks")
+            apple = home / "plugins/cache/reinsly/reinsly-apple" / version
+            require(apple.resolve() == apple and identity(apple, installed=True) == identity(ROOT / "plugins/reinsly-apple"),
+                    "Unexpected Apple workflow package")
+            workflow_preflight(client, version)
+            policy = "on-request" if case == "python" else "never"
+            write = case in ("integration", "validation", "delivery")
+            out = client.request("thread/start", cwd=str(client.workspace), ephemeral=True, model=model,
+                                 config=dict(model_reasoning_effort=effort), approvalPolicy=policy,
+                                 sandbox="workspace-write" if write else "read-only")
+            require(out["model"] == model and out["reasoningEffort"] == effort and out["approvalPolicy"] == policy
+                    and Path(out["cwd"]) == client.workspace and not out["sandbox"].get("networkAccess")
+                    and out["sandbox"]["type"] == ("workspaceWrite" if write else "readOnly"),
+                    "Unexpected workflow settings")
+            tid = out["thread"]["id"]
+            if case == "python":
+                inventory = client.request("mcpServerStatus/list", threadId=tid, limit=100)
+                tools = [set(m["tools"]) for m in inventory["data"] if m["name"] == "serena"]
+                require(tools == [{"initial_instructions", "serena_repl"}], "Unexpected Serena tools")
+                client.lookup_thread = tid
+            yield client, tid
+
+
 class Client:
     def __init__(self, process, *, probe=None):
         self.process = process
@@ -132,6 +177,8 @@ class Client:
         self.workspace = None
         self.sources = None
         self.pending_thread = None
+        self.lookup_thread = self.lookup_turn = self.lookup_session = None
+        self.approval_diagnostic = None
         self.commands = Counter()
         self.unsafe = False
         self.warning = False
@@ -147,6 +194,83 @@ class Client:
         self.process.stdin.write(json.dumps(request) + "\n")
         self.process.stdin.flush()
 
+    def _observe_lookup(self, method, data):
+        if data.get("threadId") != self.lookup_thread:
+            return
+        if method == "turn/started" and not self.lookup_turn:
+            self.lookup_turn = data["turn"]["id"]
+        if method == "turn/completed":
+            self.lookup_thread = None
+            self.approval_diagnostic = "turn_ended"
+        if not self.lookup_turn or data.get("turnId") != self.lookup_turn:
+            return
+        if method == "item/completed":
+            item = data["item"]
+            if (item["type"] == "mcpToolCall" and item["server"] == "serena"
+                    and item["tool"] == "initial_instructions"):
+                self.lookup_session = None
+                self.approval_diagnostic = "session_unrecognized"
+                if item["status"] != "completed":
+                    return
+                result = item.get("result")
+                content = result.get("structuredContent") if isinstance(result, dict) else None
+                text = content.get("result") if isinstance(content, dict) else None
+                if not isinstance(text, str):
+                    return
+                sessions = re.findall(r"Your Serena session id is `([a-f0-9]{8})`", text)
+                if len(sessions) != 1:
+                    return
+                projects = re.findall(r"^<active-project>\nThe project with name '[^'\n]+' at (.+) is activated\.$",
+                                      text, re.MULTILINE)
+                if self.workspace is None or text.count("<active-project>") != 1 or projects != [str(self.workspace)]:
+                    self.approval_diagnostic = "project_mismatch"
+                    return
+                self.lookup_session = sessions[0]
+                self.approval_diagnostic = None
+
+    def _lookup_denial(self, method, data):
+        """Return only fixed reason codes. None permits the single reviewed fixture read."""
+        if not self.lookup_thread:
+            return "already_used" if self.approval_diagnostic == "accepted" else self.approval_diagnostic or "inactive"
+        if method == "item/commandExecution/requestApproval":
+            return "command_approval"
+        if method != "mcpServer/elicitation/request":
+            return "other_request"
+        if not isinstance(data, dict) or data.get("threadId") != self.lookup_thread:
+            return "thread_mismatch"
+        if not self.lookup_turn:
+            return "turn_missing"
+        if data.get("turnId") != self.lookup_turn:
+            return "turn_mismatch"
+        if data.get("serverName") != "serena":
+            return "provider_mismatch"
+        if data.get("mode") != "form":
+            return "mode_mismatch"
+        if data.get("environmentId") is not None:
+            return "environment_mismatch"
+        meta = data.get("_meta")
+        if not isinstance(meta, dict):
+            return "metadata_invalid"
+        if meta.get("codex_approval_kind") != "mcp_tool_call":
+            return "kind_mismatch"
+        if meta.get("tool_name") != "serena_repl":
+            return "tool_mismatch"
+        args = meta.get("tool_params")
+        if not isinstance(args, dict):
+            return "arguments_invalid"
+        if args.keys() != {"session", "code"}:
+            return "argument_keys"
+        if self.lookup_session is None:
+            return self.approval_diagnostic or "session_missing"
+        if args["session"] != self.lookup_session:
+            return "session_mismatch"
+        code = args["code"]
+        if code != 's.lsp.find_symbol("ParcelPolicy/route", include_body=True)':
+            if isinstance(code, str) and code.lstrip().startswith("s.lsp.find_symbol("):
+                return "lookup_changed"
+            return "other_code"
+        return None
+
     def receive(self):
         line = self.process.stdout.readline()
         require(line, "Host stopped")
@@ -154,8 +278,20 @@ class Client:
         method = msg.get("method")
         data = msg.get("params", {})
         if method and "id" in msg:
+            detail = ""
+            if self.lookup_thread or self.approval_diagnostic:
+                reason = self._lookup_denial(method, data)
+                self.lookup_thread = None
+                if reason is None:
+                    self.approval_diagnostic = "accepted"
+                    self.send(id=msg["id"], result=dict(action="accept", content=None))
+                    return msg
+                self.approval_diagnostic = reason
+                detail = f" ({reason})"
             self.send(id=msg["id"], error={"code": -32601, "message": "No permissions"})
-            raise RuntimeError("Unexpected permission request")
+            raise RuntimeError("Unexpected permission request" + detail)
+        if self.lookup_thread:
+            self._observe_lookup(method, data)
         if method == "error":
             raise RuntimeError("No retries on host error")
         if method == "turn/started" and self.pending_thread is not None:
@@ -202,7 +338,7 @@ class Client:
         self.send(id=self.sequence, method=method, params=params)
         while True:
             msg = self.receive()
-            if msg.get("id") == self.sequence:
+            if "method" not in msg and msg.get("id") == self.sequence:
                 require("result" in msg, "Host request failed")
                 return msg["result"]
 
@@ -223,13 +359,16 @@ class Client:
         expected = {p.parents[2].name + ":" + p.parent.name for p in (ROOT / "plugins").glob("*/skills/*/SKILL.md")}
         if mode == "core":
             expected = {name for name in expected if name.startswith("reinsly:")}
+        if mode == "core" or (mode == "hooks" and self.launcher):
             installed = Path(self.launcher).parent.parent
             paths = {}
             for skill in skills:
                 if skill["enabled"] and skill["name"] in expected:
-                    require(skill["name"] not in paths, "Duplicate core skill")
-                    path = installed / "skills" / skill["name"].split(":")[1] / "SKILL.md"
-                    require(Path(skill["path"]) == path, "Unexpected core skill source")
+                    require(skill["name"] not in paths, "Duplicate installed skill")
+                    package, name = skill["name"].split(":")
+                    root = installed if package == "reinsly" else installed.parents[1] / package / installed.name
+                    path = root / "skills" / name / "SKILL.md"
+                    require(skill.get("path") == str(path), "Unexpected installed skill source")
                     paths[skill["name"]] = path
         require(active == (set() if mode == "baseline" else expected), "Incorrect skill set")
         if mode == "core":
@@ -380,10 +519,7 @@ class Host:
         self.homes = {}
         for name in ("base", "trusted"):
             home = folder / name
-            require(home.is_dir() and home.resolve() == home and home.stat().st_uid == os.getuid()
-                    and not home.stat().st_mode & 0o077 and home != (Path.home() / ".codex").resolve()
-                    and home != Path(os.environ.get("CODEX_HOME", "~/.codex")).expanduser().resolve(),
-                    "Expected isolated profiles")
+            require(_isolated_profile(home), "Expected isolated profiles")
             self.homes[name] = home
         version = subprocess.check_output([self.binary, "--version"], timeout=10, text=True,
                                           cwd=folder, env=dict(PATH=os.environ["PATH"], HOME=str(folder),
@@ -400,7 +536,7 @@ class Host:
             version = json.loads((source / "plugin.json").read_text())["version"]
             installed = self.homes["trusted"] / "plugins/cache/reinsly" / name / version
             require(installed.resolve() == installed and not any(p.is_symlink() for p in installed.rglob("*"))
-                    and identity(installed) == identity(source), "Changed installed payload")
+                    and identity(installed, installed=True) == identity(source), "Changed installed payload")
             if name == "reinsly":
                 self.launcher = str(installed / "bin/reinsly")
 

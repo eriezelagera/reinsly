@@ -242,7 +242,7 @@ def exercise(base):
     if (not installed.is_relative_to(profile / "plugins/cache") or installed.resolve(strict=True) != installed
             or result["version"] != version or not expected
             or any(path.is_symlink() for path in installed.rglob("*"))
-            or identity(installed) != payload):
+            or identity(installed, installed=True) != payload):
         raise RuntimeError("Installed core identity mismatch")
     health = standalone_health(installed, project, env)
     core_only = base / "core-only"

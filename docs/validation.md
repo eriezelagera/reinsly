@@ -152,9 +152,10 @@ An [opted-in deadline](configuration.md#session-deadline) may produce one handof
 
 Core registers three synchronous events. Handler input is capped at 128 KiB, timeout at one second. Events outside supported shapes are ignored. Review the exact installed commands and trust status in the host. Do not bypass trust. Hook delivery can vary by host. No Stop, permission, prompt, telemetry or compaction handler is registered.
 
-- SessionStart gives a startup hint for required capabilities. In auto mode, a fork gets a local checkpoint reminder. Set continuity owner to reinsly for resume and compact reminders too. Provider and none suppress these reminders. Clear and fork do not replay prior authorization.
+- SessionStart gives a startup hint for required capabilities. Warn and block also prompt workflow selection once at startup. In auto mode, a fork gets a local checkpoint reminder. Set continuity owner to reinsly for resume and compact reminders too. Provider and none suppress these reminders. Clear and fork do not replay prior authorization.
 - For local logs over 64 KiB, PreToolUse can advise a complete search with bounded results. It checks file metadata for literal names in simple discovery commands, full reads and prefix or tail samples. It skips symlinks, pipelines, expansions and ambiguous paths. This is a once-per-session advisory. It cannot undo an earlier read or guarantee a bounded result.
-- PreToolUse recognizes simple unbounded Markdown reads over 64 KiB and a narrow direct native build case. A nonblocking hint may arrive after the operation is already committed. Only explicit block policy plus a required MobileBuildMCP route denies the supported direct invocation. Complex shell commands are deliberately outside this matcher.
+- PreToolUse recognizes direct `git status` and `git diff --stat` (RTK), quoted single-file `rg` searches for a Python definition (Serena) or Markdown heading (MDQ), and whole Markdown reads with `cat` over 64 KiB (MDQ). Numeric `sed -n` ranges on Python files are advisory because they can be literal inspections. These checks defer to disabled routes, alternate providers and fallbacks allowed by the effective mode. Required routes ignore fallbacks. Direct `xcodebuild build`, `test` and `archive` checks retain the required MobileBuildMCP rule.
+- With `enforcement.tool_routing`, `guide` advises once per route per session. `warn` adds one escalation on recurrence. `block` denies every matched direct bypass of a required provider and otherwise warns. The large-log hint stays advisory once. Complex shell expressions are outside this matcher. Delivery depends on the host and a hint may arrive too late to change the first action.
 - PostToolUse recognizes provider-specific error codes. It performs only a targeted passive diagnosis and leaves tool output intact. A provider recovery can re-enable a warning. Missing scope or unsafe temporary storage suppresses repeat-prone guidance.
 
 Temporary hints are isolated by workspace and session. Owner-only files in the OS temporary directory use atomic replacement and bounded locking. Configuration and branch changes invalidate stale data. Startup opportunistically cleans expired records. The 24-hour limit is for reuse, not a guaranteed time of physical deletion.
@@ -175,6 +176,23 @@ The limit caps new submissions for that invocation. The matched design uses the 
 Review the bounded synthetic answers in a private terminal. Only redacted observations persist in the ledger. Record a JSON object per stage in `focused-review.json` or `remaining-review.json` keyed by printed slot, such as `6-1-hooks`. Each value contains a boolean `correct` and, for cases 6 and 8, `claims` with only the facts explicitly reported. Use the scenario fact keys plus optional `timeout_delta`, `total_errors` or `checkpoint_read_failed`. Never fill a missing claim from the fixture. Export writes the observation array to stdout and assessment to stderr. It cannot change captured evidence.
 
 Scratch workspaces expire with each trial. Remove the disposable profiles after verification, preserving approved redacted results and the ledger. A simulated fork history, a branch fixture and unavailable-service scenarios do not prove real compaction, trust failure or outage handling. Check those controls separately.
+
+## Offline workflow replay
+
+Use `python3 -B tests/evaluate.py --workflows records.json` with selected synthetic or reviewed, redacted cases. Keep private evidence outside the checkout. This is separate from the matched trials. Preserve attempt order, including wrong first choices. For example, a correct answer after a user reminder still leaves the original miss visible.
+
+```json
+[{"case":"markdown","attempts":[
+  {"first_call":{"type":"commandExecution","prefix":"rg","exitCode":0},"correct":true},
+  {"first_call":{"type":"commandExecution","prefix":"rtk proxy mdq","exitCode":0},"reason":"user_correction","correct":true}
+]}]
+```
+
+For a Markdown section or Python method, take the first relevant lookup after setup. Record the exact executable prefix without arguments, or the MCP server, tool, operation and status. The Python fixture expects a completed `serena` / `serena_repl` / `lsp.find_symbol` call. Both fixtures assume the preferred tool is available and permitted. Check skill activation separately from its presence in the catalog.
+
+For separately authorized focused trials, `tests/p6_host.py` provides `workflow_server`. It checks that the disposable profile and workspace are separate and verifies the runner's Python and installed launcher before any prompt. Only the Python fixture can approve one exact `ParcelPolicy/route` lookup when Serena reports the fixture's project path in the current session and turn. A direct MCP probe cannot establish that the agent's lookup succeeded.
+
+For the other four cases, a reviewer records the ordered decision points in `actions` using the [fixture vocabulary](../tests/evaluate.py), plus independent outcome correctness. Check storage and data flow before privacy advice, agreement before consumer edits, diagnosis and stable inputs before reruns, and reuse of an applicable open PR. Omit unsupported evidence. Missing proof stays unverified. Record retries as `user_correction`, `changed_input`, `new_hypothesis` or `freshness` only when supported. Unexplained retries and observed misses fail the selected replay even after recovery.
 
 ## Matched behavioral trial
 

@@ -1,6 +1,13 @@
 """Isolated interpreter entry point. Ignore malformed and oversized events."""
 import sys
 
+ROUTE_MARKERS = (b"xcodebuild ", b".log", b'"git status"', b'"git diff --stat"')
+
+
+def route_candidate(data):
+    return (any(token in data for token in ROUTE_MARKERS)
+            or b".md" in data and (b"cat " in data or b"rg " in data and b"#" in data)
+            or b".py" in data and (b"sed -n " in data or b"rg " in data and (b"def " in data or b"class " in data)))
 
 def needs_dispatch_check(data):
     """Reject only definite no-ops before paying for the JSON decoder."""
@@ -8,7 +15,7 @@ def needs_dispatch_check(data):
     # reset suppression even when they produce no output.
     if b"\\" in data or b"\0" in data or b"SessionStart" in data or b"mcp__" in data:
         return True
-    if b"PreToolUse" in data and any(token in data for token in (b"cat ", b"xcodebuild ", b".log")):
+    if b"PreToolUse" in data and route_candidate(data):
         return True
     if b"PostToolUse" in data:
         # Only a unique, unambiguous zero can rule out a Bash 127 here.
@@ -95,7 +102,10 @@ def main():
     kind = event.get("hook_event_name")
     if kind == "PreToolUse":
         command = (event.get("tool_input") or {}).get("command", "")
-        if not command.startswith(("cat ", "rtk cat ", "xcodebuild ")) and ".log" not in command:
+        if not isinstance(command, str):
+            return
+        encoded = b'"' + command.encode() + b'"'
+        if not route_candidate(encoded):
             return
     elif kind == "PostToolUse":
         result = event.get("tool_response")
@@ -111,6 +121,7 @@ def main():
     if not isinstance(session, str) or not session:
         return
     import os
+    sys.pycache_prefix = os.devnull
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
     if kind == "SessionStart":
         from reinsly.profiles import ProjectFiles, simple_opt_out

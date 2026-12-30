@@ -19,14 +19,25 @@ RECOVERY = {
 }
 
 
+def route(policy, capability, provider, note, *, fallback, exact=True):
+    setting = "tools." + capability
+    mode = policy.get(setting + ".mode")
+    if (mode == "disabled" or policy.get(setting + ".provider", provider) != provider
+            or (mode != "required" and fallback in policy.get(setting + ".fallback", ()))):
+        return
+    return capability, note, exact and mode == "required"
+
+
 def pre(event, policy, scope):
     if event.get("tool_name") != "Bash":
         return
     command = event.get("tool_input", {}).get("command", "")
+    if command in ("git status", "git diff --stat"):
+        return route(policy, "shell", "rtk", "Use RTK for this Git check.", fallback="git")
     if re.fullmatch(r"xcodebuild (?:build|test|archive)", command):
         if (policy.get("tools.apple_build.mode") == "required"
                 and policy.get("tools.apple_build.provider") == "mobilebuildmcp"):
-            return "apple-route", "Use the required MobileBuildMCP route for this operation."
+            return "apple-route", "Use the required MobileBuildMCP route for this operation.", True
     root = Path(scope.workspace).resolve()
     cwd = Path(event.get("cwd", root)).resolve()
     if ".log" in command:
@@ -36,13 +47,26 @@ def pre(event, policy, scope):
                     "(reinsly compare-log-errors or rg -c). Limit and redact matches. Delta = current - previous.")
             if policy.get("tools.context.mode") != "disabled":
                 note += " For complex cases check approved context tools first."
-            return "large-log", note
-    match = re.fullmatch(r"(?:rtk )?cat ([\w./-]+\.md)", command)
-    if not match or policy.get("tools.markdown.mode") == "disabled":
+            return "large-log", note, False
+    # Only simple, single-file commands. A line range alone cannot establish intent.
+    reader, _, name = re.sub(r"^rtk (?:proxy )?", "", command).rpartition(" ")
+    if not re.fullmatch(r"[\w./-]+\.(py|md)", name) or ".." in Path(name).parts or name.startswith("-"):
         return
-    path = (cwd / match[1]).resolve()
-    if path.is_relative_to(root) and path.is_file() and path.stat().st_size > 65536:
-        return "large-markdown", "Select the relevant Markdown section with the approved reader first."
+    path = cwd / name
+    if not path.is_relative_to(root) or path.resolve() != path or not path.is_file():
+        return
+    if reader == "cat":
+        if path.suffix == ".md" and path.stat().st_size > 65536:
+            return route(policy, "markdown", "mdq", "Use MDQ to select the relevant Markdown section first.",
+                         fallback="cat")
+        return
+    symbol = re.fullmatch(r"""rg (?:-n )?(['"])\^?(?:async )?(?:def|class) \w+\1""", reader)
+    lines = re.fullmatch(r"""sed -n (['"])\d+,\d+p\1""", reader)
+    if path.suffix == ".py" and (symbol or lines):
+        return route(policy, "semantic", "serena", "For symbol navigation, check the active project and use Serena.",
+                     fallback="text-search" if symbol else "sed", exact=bool(symbol))
+    if path.suffix == ".md" and re.fullmatch(r"""rg (?:-n )?(['"])\^?#{1,6} [\w .-]+\1""", reader):
+        return route(policy, "markdown", "mdq", "Use MDQ for a Markdown section.", fallback="rg")
 
 
 def failure(event):
@@ -78,6 +102,8 @@ def handle(event, policy, state):
         notes = []
         if source == "startup":
             cleanup(state, now)
+            if policy.get("enforcement.tool_routing") in ("warn", "block"):
+                notes.append("Before exploring, select the applicable project skill and check the preferred tool for this task.")
             required = policy.get("policy.required_capabilities")
             if required:
                 notes.append("Verify required project routes before use: " + ", ".join(required) + ".")
@@ -102,10 +128,16 @@ def handle(event, policy, state):
         advice = pre(event, policy, state)
         if not advice:
             return
-        key, note = advice
-        if policy.get("enforcement.tool_routing") == "block" and key == "apple-route":
+        key, note, required = advice
+        level = policy.get("enforcement.tool_routing")
+        if level == "block" and required:
             return {"hookSpecificOutput": {"hookEventName": kind, "permissionDecision": "deny",
-                                           "permissionDecisionReason": note}}
+                                           "permissionDecisionReason": note + " Stop if the required route is unavailable."}}
+        if level in ("warn", "block") and key != "large-log":
+            # One warning and one escalation per route, even across concurrent calls.
+            if update_state(state, {field: [key]}, now, claim=True):
+                return {"hookSpecificOutput": {"hookEventName": kind, "additionalContext": "Warning: " + note}}
+            key, note = key + "-repeat", "Repeated deviation. " + note
     else:
         response = event.get("tool_response")
         if isinstance(response, dict) and response.get("isError") is False:
@@ -168,7 +200,8 @@ def dispatch_resolved(event, config):
             return
         # No notes and no existing cache to sweep. Avoid hashing Git and policy
         # state and creating a directory and lock for an otherwise idle session.
-        if (not config.get("session.auto_title") and not config.get("policy.required_capabilities")
+        if (config.get("enforcement.tool_routing") == "guide"
+                and not config.get("session.auto_title") and not config.get("policy.required_capabilities")
                 and not cache_directory(cache_base()).exists()):
             return
     return handle(event, config, session_scope(root, session, config))

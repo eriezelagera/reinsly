@@ -6,6 +6,12 @@ Select checks by [change risk](README.md#verify-the-checkout). Separate fixture 
 
 Follow [Git naming](plugins/reinsly/references/git-naming.md) for new branches, commits and PR titles.
 
+## Recommendations
+
+Before exploring, check which project workflow applies. For symbol navigation, verify Serena's project first. Use MDQ for named Markdown sections and RTK for supported shell commands. If a preferred route cannot answer the question, use an allowed fallback and explain the gap briefly.
+
+Check existing behavior first. Separate facts from assumptions and risks. Prefer built-in options. Explain what justifies any added complexity or restriction and what users would lose. Resolve material trade-offs during planning before implementing the affected work.
+
 ## Bounded log analysis
 
 For logs, search the entire permitted range and return only counts and bounded matching excerpts (e.g. `rg -c` and `rg -n` piped to `head`). Never dump a whole log or infer absence from a sample.
