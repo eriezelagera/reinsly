@@ -1,10 +1,61 @@
 import json
 import shutil
+from unittest.mock import patch
 from common import CORE, Sandbox
 from host_probe import benchmark, identity, project_instruction
 
 
 class Distribution(Sandbox):
+    def test_private_checkpoints_never_enter_payload_or_candidate(self):
+        from host_probe import stage_marketplace
+        from p6_runner import snapshot
+        repo, staged = self.root / "repo", self.root / "staged"
+        for folder in (".agents/plugins", "plugins", "tests", "docs"):
+            (repo / folder).mkdir(parents=True)
+        for file in ("AGENTS.md", "README.md", ".agents/plugins/marketplace.json"):
+            (repo / file).write_text("fixture")
+        with patch("p6_runner.ROOT", repo):
+            before = snapshot()
+            local = repo / ".agents/local"
+            (local / "archive").mkdir(parents=True)
+            (local / "active.md").write_text("private")
+            (local / "archive/closed.md").write_text("private")
+            stage_marketplace(repo, staged)
+            self.assertFalse((staged / ".agents/local").exists())
+            self.assertEqual(before, snapshot())
+            catalog = ".agents/plugins/marketplace.json"
+            self.assertTrue((staged / catalog).is_file())
+            (repo / catalog).write_text("changed")
+            self.assertNotEqual(before, snapshot())
+
+    def test_staging_rejects_links_to_private_records_before_copying(self):
+        from host_probe import stage, stage_marketplace
+        repo = self.root / "repo"
+        local = repo / ".agents/local"
+        local.mkdir(parents=True)
+        record = local / "active.md"
+        record.write_text("private")
+        catalog = repo / ".agents/plugins"
+        catalog.mkdir()
+        plugins = repo / "plugins"
+        plugins.symlink_to(local)
+        with self.assertRaises(ValueError):
+            stage_marketplace(repo, self.root / "linked-root")
+        plugins.unlink()
+        core = plugins / "core"
+        core.mkdir(parents=True)
+        for link, target in ((catalog / "alias", local), (core / "note.md", record)):
+            with self.subTest(link=link.name):
+                link.symlink_to(target)
+                destination = self.root / link.name
+                with self.assertRaises(ValueError):
+                    stage_marketplace(repo, destination)
+                self.assertFalse(destination.exists())
+                link.unlink()
+        (core / "late.md").symlink_to(record)
+        with self.assertRaises(ValueError):
+            stage(core, self.root / "restaged", "0.1.0", alternate=False)
+
     def test_log_rule_is_project_guidance(self):
         rule = project_instruction("Bounded log analysis")
         self.assertIn("entire permitted range", rule)

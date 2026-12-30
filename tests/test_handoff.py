@@ -79,6 +79,12 @@ class Handoff(Sandbox):
         checkpoint.unlink()
         self.assertEqual(self.report(verify_handoff=verify)["handoff"]["status"], "unavailable")
 
+    def test_changing_checkpoint_location_invalidates_previous_verification(self):
+        self.file.write_text(self.file.read_text() + 'continuity.checkpoint_dir=".agents/local"\n')
+        self.config = resolve(self.repo)
+        self.assertNotEqual(self.config.policy_digest(), self.expected[3])
+        self.assertEqual(self.report()["handoff"]["status"], "unavailable")
+
     def test_only_explicit_due_check_requests_verification(self):
         verify = Mock(return_value=True)
         self.assertNotIn("handoff", self.report(require_session_limit=False, verify_handoff=verify))

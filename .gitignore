@@ -1,5 +1,6 @@
 .superpowers/
 .serena/
+/.agents/local/
 __pycache__/
 *.py[cod]
 .DS_Store

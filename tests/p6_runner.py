@@ -12,14 +12,14 @@ import subprocess
 import sys
 
 from evaluate import MODES, assess
-from host_probe import ROOT
+from host_probe import ROOT, marketplace_parts
 from trial_evidence import SCENARIOS
 
 
 def snapshot():
     """Bind the working payload, instructions, fixtures and evaluator, including new files."""
     digest = hashlib.sha256()
-    for folder in (".agents", "plugins", "tests", "docs", "README.md", "AGENTS.md"):
+    for folder in (*marketplace_parts(ROOT), "tests", "docs", "README.md", "AGENTS.md"):
         start = ROOT / folder
         for path in sorted(start.rglob("*")) if start.is_dir() else [start]:
             if path.is_symlink():

@@ -56,6 +56,8 @@ Its [Apple workflows](plugins/reinsly-apple/skills/) cover Swift review, builds,
 
 Two repositories can share a delivery workflow and require different PR titles or reviewers. Use your project’s own skills and checkers first. For [shared naming defaults](plugins/reinsly/references/git-naming.md), select `reinsly:prepare-delivery` and check the draft with the [local CLI](docs/validation.md#local-tools). A passing check grants no permission to push or release.
 
+For [independent review before shipping](docs/validation.md#independent-review-before-shipping), the same skill can invoke your approved reviewer or reuse verified sign-off. Wording-only requests never launch a reviewer.
+
 | Feature | How it helps |
 |---|---|
 | [Profiles and overrides](docs/configuration.md) | Reuse settings across projects and override individual choices in `.reinsly/config.toml`. |
@@ -79,9 +81,18 @@ The default is `adaptive`. A project using the `strict` profile inherits `requir
 
 ## Verify the checkout
 
+Check changed links and examples for documentation edits. For behavior changes, run the affected tests. For example, to check skill metadata and links, run `python3 -B -m unittest discover -s tests -p test_skills.py`.
+
+Check package integrity when changing either plugin or the marketplace.
+
 ```sh
 plugins/reinsly/bin/reinsly --version
 plugins/reinsly/bin/reinsly validate --scope package
+```
+
+Run the full offline suite once on the final shipping candidate, when a required gate calls for it, or when focused checks cannot bound the impact. If that run already covers the affected tests, skip a separate focused pass on the same candidate.
+
+```sh
 python3 -B -m unittest discover -s tests -v
 ```
 

@@ -1,10 +1,14 @@
 # Project and evidence boundaries
 
-Read applicable project instructions first. For configured projects use the bundled [launcher](../bin/reinsly) with explain to resolve settings. Personal and project restrictions apply even without tooling. Prefer concise responses and compact comparison tables, with a short summary for substantial answers unless a more specific format applies.
+Read the active project's instructions first. Resolve settings with the bundled [launcher](../bin/reinsly) via `explain` when configured. For work spanning sessions or requiring a [checkpoint](checkpoints.md), reconcile it before continuing and update it at handoff or completion. User and project restrictions apply even without tooling.
 
-Follow project tool routing. Prefer RTK for compact shell output, MDQ for sections and Serena for semantic navigation after verifying the active project. Check the active provider's exposed operations against project permissions. Use scoped retrieval only when reuse justifies the cost. Sanitize before indexing, isolate session and source, and verify against the original. Never substitute a different provider for private evidence.
+Work in the repository that owns the requested behavior. Expand scope only for a stated requirement or a verified dependency. Preserve existing edits, user data, compatibility and offline safeguards. Check the requested outcome where it must work before claiming completion.
 
-Reuse verified results and avoid duplicate prompts. For recurring work such as monitoring logs or querying an API, save one reusable script in the approved project tools location. Keep credentials outside scripts. Start the task once and watch it with a read-only check, a deadline and explicit terminal states. Reconcile uncertain writes before any retry.
+Follow project tool routing and verify permitted operations. Where available, prefer RTK for shell output, MDQ for sections and Serena for semantic navigation after confirming the active project. Minimize token usage with targeted reads, bounded output and reuse of verified evidence. Index only when reuse justifies it. Sanitize first, isolate session and source, and verify against the original. Never substitute a different provider for private evidence.
+
+Avoid repeated prompts and retry loops. Start a long task once and monitor it with a read-only check, deadline and terminal states. Diagnose stalled work before changing approach. Reconcile uncertain writes before any retry.
+
+Prefer existing commands and scripts. Keep one-off checks simple. Before rewriting nontrivial inline code for a recurring task, extract it into one parameterized script in the approved tools location for the project or shared workflow. Keep credentials separate.
 
 Give each run its own temporary directory. Use the project’s approved owner to reserve resources before creation, bind exact identities and track consumers. Keep reusable scripts, requested outputs, release and recovery evidence and existing edits. Separate protected outputs from scratch at creation.
 

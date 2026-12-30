@@ -15,6 +15,36 @@ ROOT = Path(__file__).resolve().parents[1]
 NAMES = ("reinsly", "reinsly-apple")
 
 
+def marketplace_parts(root):
+    # Private task records are siblings of the catalog, never package inputs.
+    if any((root / part).is_symlink() for part in (".agents", ".agents/plugins", "plugins")):
+        raise ValueError("Linked marketplace directory")
+    return ".agents/plugins", "plugins"
+
+
+def stage_trees(*pairs, update=False):
+    # Check every input before copying any of them, including on upgrade and rollback.
+    def reject_links(folder):
+        if folder.is_symlink() or any(path.is_symlink() for path in folder.rglob("*")):
+            raise ValueError("Linked marketplace entry")
+
+    for source, destination in pairs:
+        if source.parent.is_symlink():
+            raise ValueError("Linked marketplace directory")
+        reject_links(source)
+        if update:
+            reject_links(destination)
+    for source, destination in pairs:
+        shutil.copytree(source, destination, dirs_exist_ok=update, symlinks=True,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        reject_links(destination)
+
+
+def stage_marketplace(root, destination):
+    catalog, plugins = marketplace_parts(root)
+    stage_trees((root / catalog, destination / catalog), (root / plugins, destination / plugins))
+
+
 def identity(folder):
     files = {}
     for path in sorted(folder.rglob("*")):
@@ -93,8 +123,7 @@ def inspect_registry(home, env):
 
 
 def stage(source, destination, expected, *, alternate):
-    shutil.copytree(source, destination, dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    stage_trees((source, destination), update=True)
     if alternate:
         manifest = destination / "plugin.json"
         data = json.loads(manifest.read_text())
@@ -121,9 +150,7 @@ def exercise(base, samples):
     (home / "codex").mkdir(mode=0o700)
     env = dict(PATH=os.environ["PATH"], HOME=str(home), CODEX_HOME=str(home / "codex"),
                XDG_CONFIG_HOME=str(home / "config"), TMPDIR=str(home))
-    ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
-    for part in (".agents", "plugins"):
-        shutil.copytree(ROOT / part, source / part, ignore=ignore)
+    stage_marketplace(ROOT, source)
 
     def codex(*args):
         return json.loads(run(["codex", "plugin", *args, "--json"], home, env))
@@ -139,6 +166,8 @@ def exercise(base, samples):
         rendered = run(["codex", "debug", "prompt-input", "--disable", "hooks", prompt], home, env)
         if rendered.count(rule) != 1 or prompt not in rendered or rendered.index(rule) > rendered.index(prompt):
             raise RuntimeError(f"{section} must appear once before the request without plugins")
+    # Exercise installed skills without the maintainer checkout's instructions.
+    (home / "AGENTS.md").unlink()
     if "reinsly:plan-implementation:" in visible(cases[0]["prompt"]):
         raise RuntimeError("Host is not isolated")
     codex("marketplace", "add", str(source))

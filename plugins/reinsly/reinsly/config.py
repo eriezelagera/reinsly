@@ -30,7 +30,8 @@ ARRAYS = {f"tools.{c}.fallback" for c in CAPS} | {
 PHASES = ("preflight", "postflight")
 INTERNAL_CHECKS = frozenset({"delta", "timing"})
 KEYS = FLAGS | PROVIDERS | ARRAYS | set(ENUMS) | {
-    "session.limit_hours", "size.reference", "size.include", "size.exclude", "naming.suffix"}
+    "session.limit_hours", "size.reference", "size.include", "size.exclude", "naming.suffix",
+    "continuity.checkpoint_dir"}
 LOCAL_FIELDS = {"mode", "provider", "operations", "optional_operations"}
 
 
@@ -60,13 +61,18 @@ def check(key, value, source):
     if key == "policy.required_capabilities" and source not in ("project", "default"):
         raise ConfigError("Mandatory capabilities belong to the project")
     local_field = key.rsplit(".", 1)[1] if key.startswith("tools.local_") else None
-    if local_field or key.startswith("cleanup.") or key in ("governance.mode", "session.limit_hours"):
+    if local_field or key.startswith("cleanup.") or key in (
+            "governance.mode", "session.limit_hours", "continuity.checkpoint_dir"):
         if source != "project":
             raise ConfigError("Only the project may set " + key)
     if key in ("session.limit_hours", "size.reference"):
         valid = type(value) is int and 0 < value <= (2**63 - 1) // 3600
     elif key == "naming.suffix":
         valid = bounded_text(value) and bool(value.replace("\u200d", ""))
+    elif key == "continuity.checkpoint_dir":
+        # A relative locator only. Projects verify privacy and ownership before use.
+        valid = (bounded_text(value) and value != ".git" and all(
+            re.fullmatch(r"\.?[a-zA-Z0-9_][a-zA-Z0-9_.-]*", part) for part in value.split("/")))
     elif key in ("size.include", "size.exclude"):
         valid = (isinstance(value, list) and (value or key == "size.exclude")
                  and len(value) <= 128 and all(bounded_text(p) and "\\" not in p
@@ -131,7 +137,8 @@ class EffectiveConfig:
     def policy_digest(self):
         from .state import digest
         return digest({k: self.get(k) for k in self.history
-                       if k.startswith(("governance.", "enforcement.", "policy.", "tools.", "cleanup."))})
+                       if k == "continuity.checkpoint_dir" or k.startswith(
+                           ("governance.", "enforcement.", "policy.", "tools.", "cleanup."))})
 
     def get(self, key, default=None):
         return self.history[key][-1]["value"] if key in self.history else default

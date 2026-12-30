@@ -3,6 +3,7 @@ import shutil
 import subprocess
 
 from common import APPLE, BIN, CORE, ROOT, Sandbox
+from host_probe import stage_marketplace
 
 
 class Packages(Sandbox):
@@ -21,8 +22,7 @@ class Packages(Sandbox):
         from reinsly.validation import validate_package
         self.assertEqual(validate_package(ROOT), [])
         config = ".agents/plugins/marketplace.json"
-        shutil.copytree(ROOT / ".agents", self.root / ".agents")
-        shutil.copytree(ROOT / "plugins", self.root / "plugins")
+        stage_marketplace(ROOT, self.root)
         file = self.root / config
         original = json.loads(file.read_text())
         for wrong in ("../escape", "./plugins/Reinsly", "./plugins/missing"):
@@ -36,8 +36,7 @@ class Packages(Sandbox):
 
     def test_mismatch_and_missing_resource(self):
         from reinsly.validation import validate_package
-        shutil.copytree(ROOT / ".agents", self.root / ".agents")
-        shutil.copytree(ROOT / "plugins", self.root / "plugins")
+        stage_marketplace(ROOT, self.root)
         file = self.root / "plugins/reinsly/plugin.json"
         meta = json.loads(file.read_text())
         alternate = str(int(meta["version"].split(".")[0]) + 1) + ".0.0"

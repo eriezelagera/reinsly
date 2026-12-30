@@ -32,6 +32,10 @@ def valid_review(review):
         and type(review["outstanding"]) is int and review["outstanding"] == 0)
 
 
+def missing_check(stage, key):
+    return f"{stage} {key} missing"
+
+
 def subject(root, value):
     if not isinstance(value, str):
         raise ValueError
@@ -43,7 +47,8 @@ def subject(root, value):
     return oid
 
 
-def assess(config, candidate, evidence, *, vetoes, phase=None, risk=None, base=None, scope_id=None, verify=None):
+def assess(config, candidate, evidence, *, vetoes, phase=None, risk=None, base=None, scope_id=None,
+           verify=None, _review_preflights=None):
     """verify(phase, scope_id, candidate, check_id, envelope_digest) is supplied in process.
 
     The verifier must match its own authorized records to the exact envelope.
@@ -89,6 +94,12 @@ def assess(config, candidate, evidence, *, vetoes, phase=None, risk=None, base=N
             pre = record["preflight"]
             if not isinstance(pre, dict) or pre.get("reason_code") != record["reason_code"]:
                 raise ValueError
+            if _review_preflights is not None:
+                # Bind the same parsed record we verify, including its reason, across dispatch.
+                _review_preflights.add(digest(pre))
+                if len(_review_preflights) != 1:
+                    vetoes.append("Original preflight changed during independent review")
+                    return
             subject(root, pre.get("candidate"))
             inspect(pre, "preflight", pre["candidate"])
         elif phase == "postflight" and (requirements[stage] or expected != base):
@@ -114,7 +125,7 @@ def assess(config, candidate, evidence, *, vetoes, phase=None, risk=None, base=N
                 problems.append(f"{stage} {key} did not pass")
             if verify is not None or key in ("direction", "independent_review"):
                 attest(key)
-        problems.extend(f"{stage} {key} missing" for key in sorted(remaining))
+        problems.extend(missing_check(stage, key) for key in sorted(remaining))
 
     try:
         proof = read_proof(evidence)

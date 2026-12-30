@@ -2,70 +2,70 @@ import shutil
 import subprocess
 
 from common import BIN, CORE, ROOT, Sandbox
-from reinsly.validation import validate_package
+from reinsly.validation import validate_name, validate_name_pair, validate_package
 
 
 class Workflows(Sandbox):
-    def test_shared_pair_syntax_and_explicit_single_change(self):
+    def test_naming_cli(self):
+        def check(code, *args):
+            result = subprocess.run([BIN, *args], cwd=self.root, text=True, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, code, result.stderr)
+            if code == 0:
+                self.assertIn("Shared", result.stdout)
+                self.assertIn("Project acceptance unverified", result.stdout)
+            return result.stdout
+
         subject = "fix: preserve edits"
-        other = "fix: preserve edits during rollback"
-
-        def check(commit, title, *options):
-            return subprocess.run([BIN, "check-name-pair", commit, title, *options],
-                                  cwd=self.root, text=True, capture_output=True, timeout=5)
-
-        for commit, title in [(subject, subject), (subject, other)]:
-            result = check(commit, title)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("Project acceptance unverified", result.stdout)
-        self.assertEqual(check(subject, subject, "--single-change").returncode, 0)
-        self.assertEqual(check(subject, other, "--single-change").returncode, 2)
-        for commit, title in [(subject, "Preserve edits"), ("", subject), (subject, subject + " "),
-                              ("Invalid", "Invalid"), (subject, "fix: preserve\nedits")]:
-            result = check(commit, title)
-            self.assertEqual(result.returncode, 2)
-            self.assertNotIn("preserve edits", result.stdout)
-        invalid = check("Bad", "Bad").stdout
+        check(0, "check-name", "branch", "fix/issue-42")
+        check(0, "check-name", "commit", subject, "--actual", subject)
+        check(2, "check-name", "pr-title", subject, "--actual", subject + " ")
+        pair = ("check-name-pair", subject, subject + " later")
+        check(0, *pair)
+        check(2, *pair, "--single-change")
+        invalid = check(2, "check-name-pair", "Bad", subject + " ")
         self.assertIn("commit", invalid)
         self.assertIn("pr-title", invalid)
+        self.assertNotIn("preserve edits", invalid)
+
+    def test_pair_syntax(self):
+        subject = "fix: preserve edits"
+        self.assertFalse(validate_name_pair(subject, subject))
+        self.assertFalse(validate_name_pair(subject, subject, single_change=True))
+        for commit, title in [(subject, "Preserve edits"), ("", subject), (subject, subject + " "),
+                              ("Invalid", "Invalid"), (subject, "fix: preserve\nedits")]:
+            with self.subTest(commit=commit, title=title):
+                issues = validate_name_pair(commit, title)
+                self.assertTrue(issues)
+                self.assertNotIn("preserve edits", "\n".join(issues))
 
     def test_shared_syntax_cannot_approve_a_project_suffix(self):
-        suffix = " [sample]"
+        suffix = "[sample]"
         subject = "fix: preserve edits"
-        accepted = subject + suffix
+        accepted = f"{subject} {suffix}"
         for kind in ("commit", "pr-title"):
             for title, saved, shared_ok, project_ok in [
                     (subject, subject, True, False),
-                    (accepted + suffix, accepted + suffix, True, False),
+                    (accepted + " " + suffix, accepted + " " + suffix, True, False),
                     (accepted + " later", accepted + " later", True, False),
                     (accepted, accepted, True, True),
                     (accepted, subject, False, False)]:
-                result = subprocess.run([BIN, "check-name", kind, title, "--actual", saved],
-                                        cwd=self.root, text=True, capture_output=True, timeout=5)
-                self.assertEqual(result.returncode == 0, shared_ok)
-                if shared_ok:
-                    self.assertIn("Shared", result.stdout)
-                    self.assertIn("project acceptance unverified", result.stdout.lower())
-                project_accepts = title == saved and title.endswith(suffix) and title.count(suffix) == 1
-                self.assertEqual(project_accepts, project_ok)
+                with self.subTest(kind=kind, title=title, saved=saved):
+                    self.assertEqual(not validate_name(kind, title, saved), shared_ok)
+                    self.assertEqual(not validate_name(kind, title, saved, suffix=suffix), project_ok)
 
     def test_delivery_names(self):
-        def check(kind, value, *extra):
-            return subprocess.run([BIN, "check-name", kind, value, *extra],
-                                  cwd=self.root, capture_output=True).returncode
-
         for name in ("feat/shared-governance", "fix/issue-42", "hotfix/startup",
                      "chore/refresh-fixtures", "release/v2"):
-            self.assertEqual(check("branch", name), 0)
+            self.assertFalse(validate_name("branch", name), name)
         for name in ("main", "feat/", "feat/Bad_Name", "fix/a--b", "feat/a/b", "feat/name-"):
-            self.assertNotEqual(check("branch", name), 0)
+            self.assertTrue(validate_name("branch", name), name)
         for kind in ("commit", "pr-title"):
             for title in ("feat: add initial support", "fix(cli): preserve output", "refactor(api)!: rename field"):
-                self.assertEqual(check(kind, title, "--actual", title), 0)
-                self.assertNotEqual(check(kind, title, "--actual", title + " "), 0)
+                self.assertFalse(validate_name(kind, title, title), (kind, title))
+                self.assertTrue(validate_name(kind, title, title + " "), (kind, title))
             for bad in ("Initial commit", "Fix: case", "fix(Scope): case", "fix: ", "fix:  padded",
                         "fix: trailing ", "fix: line\nbreak", "fix: hidden\u200b"):
-                self.assertNotEqual(check(kind, bad), 0)
+                self.assertTrue(validate_name(kind, bad), (kind, bad))
 
     def test_naming_reference(self):
         guide = CORE / "references/git-naming.md"

@@ -20,4 +20,6 @@ optional_operations = ["permissions", "see"]
 
 Prefer native Swift and, where the project supports iCloud sync, CloudKit. Preserve existing edits, local data and offline behavior. The project owns storage, sync, recovery and distribution decisions.
 
-Apply the active project’s instructions. Confirm the workspace and session defaults before using MobileBuildMCP. Choose a native fallback only where explicitly permitted and equivalent evidence can be obtained. Never infer approval from a tool, profile or earlier run. Preserve platform, build, test, UI, runtime, device, signing and cloud outcomes independently. Do not expose user data or account identifiers.
+Follow project tool routing. Confirm MobileBuildMCP session defaults against the intended workspace, scheme and destination. Use native fallback only when explicitly permitted and equivalent. Respect the current approval scope without repeated prompts. Never infer approval from a tool, profile or earlier run.
+
+Inspect the existing result bundle and bounded diagnostics before repeating a build or test. Reuse matching evidence. Rerun only for a changed input, a specific hypothesis or a required fresh check. If the same failure persists, isolate the failing target or report the blocker instead of restarting the suite. Keep build, test, UI, runtime, device, signing and cloud outcomes separate and private.

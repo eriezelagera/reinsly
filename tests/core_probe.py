@@ -9,7 +9,7 @@ import sys
 import tempfile
 import tomllib
 
-from host_probe import ROOT, identity
+from host_probe import ROOT, identity, marketplace_parts, stage_trees
 
 
 PLUGIN = "reinsly@reinsly"
@@ -182,14 +182,15 @@ def exercise(base):
         (folder / "SKILL.md").write_text(
             f"---\nname: {folder.name}\ndescription: {description}\n---\n\n{bodies[name]}\n")
 
-    catalog = Path(".agents/plugins/marketplace.json")
+    catalog_dir, plugins = marketplace_parts(ROOT)
+    catalog = Path(catalog_dir) / "marketplace.json"
+    if (ROOT / catalog).is_symlink():
+        raise ValueError("Linked marketplace catalog")
     data = json.loads((ROOT / catalog).read_text())
     data["plugins"] = [item for item in data["plugins"] if item["name"] == "reinsly"]
     (market / catalog).parent.mkdir(parents=True)
     (market / catalog).write_text(json.dumps(data))
-    if any(path.is_symlink() for path in CORE.rglob("*")):
-        raise RuntimeError("Linked core payload")
-    shutil.copytree(CORE, market / "plugins/reinsly", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    stage_trees((CORE, market / plugins / "reinsly"))
     version = json.loads((CORE / "plugin.json").read_text())["version"]
     expected = len(descriptions())
     discovery = {}

@@ -164,6 +164,34 @@ def project_report(config, candidate, evidence, *, observations=None, deep=False
     return report
 
 
+def review_for_delivery(config, candidate, evidence, *, base, risk, scope_id, verify, invoke, **options):
+    """Trusted shipping caller only. Never dispatch from validation, hooks or settings."""
+    from .governance import missing_check
+
+    preflights = set()
+
+    def check(path):
+        return project_report(config, candidate, path, base=base, phase="postflight",
+                              risk=risk, scope_id=scope_id, verify=verify,
+                              _review_preflights=preflights, **options)
+
+    report = check(evidence)
+    # A missing final review must be the sole blocker. A rejected review,
+    # missing preflight or project veto must never trigger a replacement.
+    if (report["issues"] != [missing_check("postflight", "independent_review")]
+            or report["warnings"] or not callable(verify) or not callable(invoke)):
+        return report
+    try:
+        reviewed = invoke(base=base, candidate=candidate, scope_id=scope_id, risk=risk,
+                          policy_digest=config.policy_digest())
+    except Exception:
+        report["issues"].append("Review dispatch uncertain. Reconcile with the project before retrying.")
+        return report
+    if not isinstance(reviewed, Path):
+        return report
+    return check(reviewed)
+
+
 def contained(root, relative):
     path = Path(relative)
     if path.is_absolute() or ".." in path.parts or not path.parts:
