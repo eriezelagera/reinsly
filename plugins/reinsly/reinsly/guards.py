@@ -1,0 +1,113 @@
+"""Opt-in, narrow PreToolUse checks. Project authority remains independent."""
+import os
+import re
+import shlex
+import time
+from pathlib import Path
+
+
+def session_notes(policy, source, now):
+    notes = []
+    if policy.get("hooks.session.freshness"):
+        if source in ("startup", "fork"):
+            observed = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(now))
+            notes.append(f"Session event observed {observed}. Verify the host session ID and original "
+                         "start privately before using time-limited evidence.")
+        else:
+            notes.append("Recheck freshness using the original session start. Never reset it on resume.")
+    if source in ("startup", "fork"):
+        if policy.get("hooks.session.slice"):
+            notes.append("For implementation, name the active behavior slice, owner and stop condition.")
+        if policy.get("hooks.session.presence"):
+            from shutil import which
+            tools = (("shell", "rtk"), ("markdown", "mdq"), ("semantic", "serena"))
+            selected = [tool for cap, tool in tools if policy.get(f"tools.{cap}.provider") == tool
+                        and policy.get(f"tools.{cap}.mode") != "disabled"]
+            if selected:
+                notes.append("CLI presence only. " + ", ".join(
+                    tool + (" found" if which(tool) else " missing") for tool in selected))
+    return notes
+
+
+def protected(args, root, names):
+    """Only direct literal forms. Never guess the remote or destination."""
+    if not args or "--dry-run" in args or (args[0] == "push" and "-n" in args):
+        return False
+    op, *rest = args
+    if op == "commit":
+        head = root / ".git/HEAD"
+        if head.parent.is_symlink() or head.is_symlink() or not head.is_file():
+            return False
+        with head.open("rb") as stream:
+            return stream.read(512).strip() in {b"ref: refs/heads/" + name.encode() for name in names}
+    if op == "branch":
+        return len(rest) >= 2 and rest[0] in ("-d", "-D", "-f") and rest[1] in names
+    if op == "update-ref":
+        return bool(rest) and rest[0].removeprefix("refs/heads/") in names
+    if op == "push":
+        operands = [arg for arg in rest if arg not in ("--delete", "-d", "--force", "-f", "-u",
+                                                       "--set-upstream", "--force-with-lease")]
+        if any(arg.startswith("-") for arg in operands):
+            return False
+        return any(ref.lstrip("+").split(":")[-1].removeprefix("refs/heads/") in names
+                   for ref in operands[1:])
+    return False
+
+
+def tracked_edit(args, root, cwd):
+    """Check a single literal sed -i target without refreshing the Git index."""
+    if not args or args[0] != "-i" or len(args) < 3:
+        return False
+    name = args[-1]
+    if not re.fullmatch(r"[\w./-]+", name) or name.startswith(("-", "/")) or ".." in Path(name).parts:
+        return False
+    target = Path(cwd).resolve() / name
+    if not target.is_relative_to(root) or target.resolve() != target or not target.is_file():
+        return False
+    import subprocess
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_OPTIONAL_LOCKS="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_NO_LAZY_FETCH="1")
+    try:
+        return subprocess.run(["git", "-c", "core.fsmonitor=false", "--literal-pathspecs", "ls-files",
+                               "--cached", "--error-unmatch", "--", str(target.relative_to(root))],
+                              cwd=root, env=env, timeout=0.25, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def violation(policy, event):
+    def enabled(name):
+        return policy.hook_setting("hooks.guards." + name) != "off"
+
+    tool, data = event.get("tool_name"), event.get("tool_input", {})
+    if tool in ("Agent", "spawn_agent") and enabled("subagents"):
+        if event.get("permission_mode") == "bypassPermissions":
+            return "subagents", "Use a project-approved permission mode for delegation."
+    if not isinstance(data, dict) or not isinstance(tool, str):
+        return
+    if enabled("pr_titles") and re.fullmatch(
+            r"mcp__(?:github_mcp_server__|codex_apps__github_)(?:create|update)_pull_request", tool):
+        from .validation import validate_name
+        if "title" in data or tool.endswith("create_pull_request"):
+            title = data.get("title")
+            if not isinstance(title, str) or validate_name("pr-title", title, suffix=policy.get("naming.suffix")):
+                return "pr_titles", "Check the proposed pull request title against the project naming rules."
+    if tool != "Bash" or not (enabled("branches") or enabled("tracked_edits")):
+        return
+    command = data.get("command")
+    if not isinstance(command, str) or re.search(r"[;&|<>$\x60\n\r]", command):
+        return
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return
+    if words[:1] == ["rtk"]:
+        words = words[2:] if words[1:2] == ["proxy"] else words[1:]
+    if words[:1] == ["git"] and enabled("branches"):
+        if protected(words[1:], policy.root, policy.get("hooks.protected_branches")):
+            return "branches", "Use a topic branch and pull request for protected branches."
+    if words[:1] == ["sed"] and enabled("tracked_edits"):
+        if tracked_edit(words[1:], policy.root, event.get("cwd", str(policy.root))):
+            return "tracked_edits", "Use a reviewable patch for this tracked file."

@@ -223,7 +223,7 @@ def manifest(root):
             ("profiles", "toml", "default apple strict"),
             ("adapters", "toml", "rtk mdq context-mode mobilebuildmcp serena"),
             ("reinsly", "py", "__init__ __main__ capabilities cli config doctor explain failures "
-             "governance hook_entry hooks install log_compare log_reads monitor profiles repository "
+             "governance guards hook_entry hooks install log_compare log_reads monitor profiles repository "
              "cleanup ledger resources scratch session_limit session_title size state validation"),
         ):
             for resource in names.split():
