@@ -1,4 +1,5 @@
 """Offline syntax checks for the repository's single-line workflow steps."""
+from fnmatch import fnmatchcase
 import re
 import unittest
 
@@ -24,6 +25,18 @@ def action_refs(text):
 
 
 class WorkflowActions(unittest.TestCase):
+    def test_protected_pr_targets(self):
+        workflow = (ROOT / ".github/workflows/validate.yml").read_text()
+        # Check this workflow's inline branch list. These globs use only literals and **.
+        match = re.search(r"(?m)^on:\n  pull_request:\n    branches: \[([^\n\]]+)\]$", workflow)
+        self.assertIsNotNone(match)
+        patterns = [item.strip().strip("'") for item in match[1].split(",")]
+        self.assertCountEqual(patterns, ["main", "release", "release/**"])
+        for branch in ("main", "release", "release/v1", "release/v1/hotfix"):
+            self.assertTrue(any(fnmatchcase(branch, p) for p in patterns), branch)
+        for branch in ("feature/release", "releases/v1", "release-candidate"):
+            self.assertFalse(any(fnmatchcase(branch, p) for p in patterns), branch)
+
     def test_repository_actions(self):
         workflows = ROOT / ".github/workflows"
         for path in workflows.iterdir():
