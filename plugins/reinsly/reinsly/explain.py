@@ -18,7 +18,7 @@ def explain(config, key=None, overrides=False, risk=None):
             settings[name].update(effective=active, event=PARENTS[name],
                                   owner="core" if active and active != "off" else "unassigned")
     report = {"schema_version": config.version, "layers": config.sources, "settings": settings,
-            "external_policy": "unknown",
+            "external_policy": "unknown", "approval_mode": config.get("governance.approval.mode"),
             "required_capabilities": config.get("policy.required_capabilities")}
     if risk is not None:
         report.update(risk=risk, requirements=config.requirements(risk), policy_digest=config.policy_digest(),

@@ -171,11 +171,11 @@ def run_suite(root):
 
 
 def receive(root, folder, request, confirm=False):
-    """Owner supplies a receipt after checking the actual records, never an agent flag."""
+    """Obtain fresh confirmation of the original record from the selected authority."""
     token = digest(request)
     path = folder / (token + ".json")
     save(folder / (token + ".request.json"), request)
-    if approvals.enrolled(root):
+    if approvals.route(root) != "operator":
         receipt = approvals.verify(root, folder, request, "confirm" if confirm else "verify")
         current(receipt)
         save(approvals.index(folder, request["branch"], request["phase"]), request)
@@ -216,7 +216,7 @@ def envelope(config, folder, pre, request, receipt, candidate):
     record = build_record(config, pre, request, receipt, candidate)
     proof = folder / (digest(record) + ".proof.json")
     save(proof, record)
-    # Both envelopes were reconstructed from independently pinned owner receipts.
+    # Both envelopes were reconstructed from independently verified records.
     trusted = {stage: record}
     if pre is not None:
         trusted["preflight"] = pre
@@ -234,12 +234,14 @@ def envelope(config, folder, pre, request, receipt, candidate):
 
 
 def pinned(root, folder, phase):
-    if approvals.enrolled(root):
+    if approvals.route(root) != "operator":
         branch = git(root, "symbolic-ref", "--short", "HEAD").decode().strip()
         request = approvals.lookup(folder, branch, phase)
         receipt = receive(root, folder, request)
         if phase == "preflight":
             return read_proof(folder / (digest(receipt) + ".verified.json"))
+        original = read_proof(folder / (digest(receipt) + ".verified.json"))
+        require(digest(original) == digest(request), "Protected postflight changed")
         return request
     pointer = key(root, phase)
     require(re.fullmatch("[0-9a-f]{64}", pointer), "Invalid owner pin")
@@ -258,8 +260,8 @@ def pending_update(root, lines):
     updates = [line.split(" ", 2) for line in lines if line.rpartition(" ")[2].startswith("refs/heads/")]
     if not updates:
         return
-    native = approvals.enrolled(root)
-    if native:
+    managed = approvals.route(root) != "operator"
+    if managed:
         # Git creates a new branch before switching HEAD. Only permit a fresh
         # named ref at the exact upstream baseline, never a new commit here.
         if len(updates) == 1:
@@ -270,7 +272,7 @@ def pending_update(root, lines):
                         "Create a named branch at origin/main")
                 return
         target = git(root, "symbolic-ref", "HEAD").decode().strip()
-        require(len(updates) == 1 and updates[0][2] == target, "Unexpected native branch update")
+        require(len(updates) == 1 and updates[0][2] == target, "Unexpected protected branch update")
     elif b"reinsly.commit" not in git(
             root, "config", "--local", "--no-includes", "--name-only", "--list", "-z").split(b"\0"):
         return
@@ -282,7 +284,7 @@ def pending_update(root, lines):
         return
     folder = private(root)
     post = pinned(root, folder, "postflight")
-    if native:
+    if managed:
         require(digest(post) == os.environ.get("REINSLY_DELIVERY_REQUEST"), "Delivery request changed")
     receipt = receive(root, folder, post)
     require(target == "refs/heads/" + post["branch"], "Wrong approved branch")
@@ -297,27 +299,31 @@ def pending_update(root, lines):
         require(old == post["base"] and revision(root, new) == new, "Unexpected branch update")
         snapshot = {k: post[k] for k in ("branch", "main", "policy", "base", "tree",
                                         "scope", "risk", "preflight")}
-        if native:
+        if managed:
             approvals.permission(post, "commit", new)
         else:
             approved(root, "commit", dict(target=target, candidate=old + "+" + digest(snapshot),
                                           postflight=digest(receipt)))
         actual, people = commit_details(root, new, old, post["tree"])
         require(actual == post["message"] and people == post["identities"], "Commit metadata changed")
-        if native:
-            approvals.verify(root, folder, post, "consume-commit")
+        if managed:
+            require(digest(approvals.verify(root, folder, post, "consume-commit")) == digest(receipt),
+                    "Verification changed during commit")
 
 
 def delivery(root, args):
-    native = approvals.enrolled(root)
+    managed = approvals.route(root) != "operator"
     confirm = getattr(args, "confirm", False)
-    require(native or not (confirm or getattr(args, "through", None) or getattr(args, "expected_old", None)),
-            "Native options require protected enrollment")
+    require(managed or not (confirm or getattr(args, "through", None) or getattr(args, "expected_old", None)),
+            "Delivery options require a protected verifier")
     if os.environ.get("GIT_INDEX_FILE"):
         normal = root / git(root, "rev-parse", "--git-path", "index").decode().strip()
         require((root / os.environ["GIT_INDEX_FILE"]).resolve() == normal.resolve(),
                 "Partial commits and alternate indexes are unsupported")
     config = resolve(root)
+    setting = config.history["governance.approval.mode"][-1]
+    selection = setting["value"] if setting["source"] == "project" else None
+    require(selection == approvals.baseline_mode(root), "Approval policy differs from baseline")
     policy(config)
     check_workspace(root)
     branch = git(root, "symbolic-ref", "--short", "HEAD").decode().removesuffix("\n")
@@ -344,7 +350,7 @@ def delivery(root, args):
     require(pre == dict(common, phase="preflight", base=base, scope=pre["scope"], risk=risk,
                         checks=config.requirements(risk)["preflight"]), "Preflight context changed")
     before = receive(root, folder, pre)
-    if not native:
+    if not managed:
         require(digest(before) == key(root, "preflight"), "Preflight pin changed")
     require(digest(start["proof"]) == digest(build_record(config, None, pre, before, base)),
             "Original preflight changed")
@@ -381,13 +387,13 @@ def delivery(root, args):
         people = identities(root)
     post = dict(snapshot, phase="postflight", checks=config.requirements(risk)["postflight"],
                 message=message, title=title, identities=people, tests=digest(tests))
-    if native:
+    if managed:
         if args.action == "postflight":
             post["delivery"] = approvals.plan(root, post, args.through or "postflight",
                                               tests["issued"], args.expected_old)
         else:
             post["delivery"] = checked["delivery"]
-        # This correlation ID never grants permission. Require the same signed
+        # This correlation ID never grants permission. Require the same verified
         # request across resumption, both Git commands and all three hooks.
         expected = getattr(args, "expected_request", None)
         if args.action in {"commit-msg", "pre-push"}:
@@ -401,7 +407,7 @@ def delivery(root, args):
     target = "refs/heads/" + branch
     consent = dict(target=target, candidate=candidate, postflight=digest(receipt))
     if pushing:
-        if native:
+        if managed:
             approvals.permission(post, "push", head)
         else:
             approved(root, "commit", consent)
@@ -411,10 +417,11 @@ def delivery(root, args):
             require(args.remote == "origin" and args.url == url, "Unexpected remote")
             lines = protocol_lines()
             validate_refs(root, lines, target, head)
-            if native:
+            if managed:
                 approvals.permission(post, "push", head, lines[0].split(" ")[3])
-                approvals.verify(root, folder, post, "consume-push")
-        if native:
+                require(digest(approvals.verify(root, folder, post, "consume-push")) == digest(receipt),
+                        "Verification changed during push")
+        if managed:
             return
         approved(root, "push", dict(head=head, target=target, destination=digest(url),
                                     postflight=digest(receipt)))
@@ -424,7 +431,7 @@ def delivery(root, args):
     require(frozen(root, base) == tree, "Candidate drift")
     if args.action == "commit-msg":
         require(args.file.read_text().rstrip("\n") == message, "Commit message changed")
-    if native:
+    if managed:
         if args.action == "commit-msg":
             approvals.permission(post, "commit")
     else:
@@ -469,7 +476,7 @@ def main():
     args = parser.parse_args()
     require(Path.cwd().resolve() == ROOT, "Run from the repository root")
     if args.action == "approval-mode":
-        print("native-required" if approvals.enrolled(ROOT) else "operator")
+        print(approvals.route(ROOT))
         return
     if args.action == "reference-transaction":
         return pending_update(ROOT, protocol_lines())

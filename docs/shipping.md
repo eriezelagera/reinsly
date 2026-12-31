@@ -4,11 +4,19 @@ This procedure applies to this repository. The two distributable plugins carry n
 
 ## Before editing
 
-Check `python3 -IB scripts/shipping.py approval-mode`. The default is `operator`. When it prints `native-required`, use the [Touch ID procedure](native-approvals.md) in place of the manual receipt and pin steps only. Keep the checks, reviews, explicit permissions and migration rules below. Stop on any other result.
+Check `python3 -IB scripts/shipping.py approval-mode`. This repository preserves its existing gate when the [approval key](configuration.md#human-approval) is absent. New consumer projects default to off. Keep all checks, reviews, explicit permissions and migration rules on every route.
+
+| Result | How to verify a phase |
+| --- | --- |
+| `operator` | Use the [private operator procedure](#private-operator-records) for an unenrolled checkout with an omitted key or explicit `manual` |
+| `native-required` | Follow the [Touch ID procedure](native-approvals.md) for a protected enrollment with an omitted key or explicit `biometric` |
+| `automatic` | Use [protected evidence](#protected-evidence) for explicit `off` after administrator activation |
+
+Stop on any other result. Never switch routes to resolve missing proof.
 
 1. Review the checkout, existing hooks and current task. Verify the current `origin/main` against the intended upstream. Preserve unrelated work. Create a clean [working branch](../plugins/reinsly/references/git-naming.md) descended from that base. A clean branch can contain earlier reviewed work.
 2. Choose a unique scope ID such as `parser_fix_01` and the highest applicable risk. The path classifier checks every outgoing commit, including changes later reverted. Raise the level for the actual effect, including permission changes and destructive operations.
-3. Run preflight. The first call writes a private request and blocks. Have the operator verify it as described below, then rerun the same command before doing any edits. A pass binds the branch, parent, upstream, policy, scope and risk.
+3. Run preflight. The gate writes a private request. Verify it through the selected route before doing any edits. A pass binds the branch, parent, upstream, policy, scope and risk.
 
 ```sh
 plugins/reinsly/bin/reinsly explain --risk high --json
@@ -53,6 +61,20 @@ python3 -IB scripts/shipping.py postflight 'fix: handle empty parser input'
 The test command records one successful offline run per frozen snapshot. It rejects unstaged or untracked work, hidden index entries, nested repositories and understated risk. Run targeted checks where useful before this final run. Use `--title` to specify a combined PR title for a series. A single change uses its subject as the PR title. Use a single-line commit message matching the request. Commit the entire reviewed index. Partial commits and alternate indexes are blocked. The candidate binds the staged tree, parent and original preflight. A new tree needs a new test result and final review.
 
 The first postflight attempt requests review. Use one dispatch owner for [independent review](validation.md#independent-review-before-shipping). Confirm authorization, check for an existing review, then give an eligible reviewer the exact diff, request, tests and relevant constraints in an isolated read-only context. Do not treat author checks, a second label or access to write-capable tools as isolation. Block on outstanding correctness, privacy, security or material regression findings. Reuse matching evidence. Reconcile interrupted dispatch before retrying.
+
+## Protected evidence
+
+This is a staged integration. No verifier ships with the repository. Keep the current gate until a separate administrator verifies the provider and completes a disposable host trial under both policies. Test interrupted operations, revocation, stale and forged evidence, ref races and replay. Preserve the host trial evidence separately. Synthetic tests cannot activate a checkout. Any enrollment conflict or unexpected change to the protected baseline requires administrator recovery under the prior policy.
+
+For an activated checkout, run the ordinary preflight, test and postflight commands without `--confirm`. Never create owner pins. Use `--through commit` or `--through push --expected-old OID` only with separate permission for each action, using 64 zeros for a new branch. After successful verification use `python3 -IB scripts/native_delivery.py REQUEST_ID` with the exact verified postflight request. Reconcile interruptions with the provider and actual local and remote refs before resuming. Never repeat a consumed action. PRs require separate authority.
+
+### Verifier contract
+
+The [adapter](../scripts/shipping_evidence.py) accepts only an administrator-protected macOS executable at `/Library/ReinslyShipping/<checkout digest>/verify`. The digest is `reinsly.state.digest` of the canonical checkout path. Installation follows host acceptance under separate authority. The executable must consult independently protected records outside the agent's control. Reject missing, expired, ambiguous, modified or revoked evidence. Do not rely on the caller's Git refs, local receipts, check names or assertions of success.
+
+* Read the version 1 JSON context from standard input. Independently verify the project, checkout, exact origin, trusted main, gate code, policy, branch, scope, risk, phase, clean preflight timing and all required checks. For postflight match the parent, staged tree, original preflight receipt, actual frozen offline run, identities, message, title and delivery plan. Check reviewer eligibility, isolation, freshness, exact report and zero outstanding findings.
+* Accept one operation argument. `verify` reads existing evidence. `consume-commit` and `consume-push` atomically spend independently authorized actions once in order for the exact predicted commit, destination and old ref. Never infer permission from a quality result. Reject mismatches before consumption and preserve the same immutable receipt across operations.
+* Return JSON with `operation` and `receipt`. The receipt includes `binding` (digest of the entire context), `issued` (original Unix seconds, valid for less than 24 hours), `trial` (host acceptance digest), ordered `passed` IDs, `evidence` mapping every ID to its source digest and `authority` mapping exactly the authorized Git actions to permission digests. Use lowercase SHA-256 hex. For independent review include the validated `review` metadata and use the report digest for its evidence entry. Return failure if any record cannot be independently verified.
 
 ## Private operator records
 

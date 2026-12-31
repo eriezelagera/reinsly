@@ -1,4 +1,4 @@
-"""Transport for the optional macOS operator. Local files are untrusted indexes only."""
+"""Select the protected shipping route. Local files are untrusted indexes only."""
 import hashlib
 import json
 import os
@@ -6,7 +6,9 @@ import re
 import stat
 import subprocess
 import sys
+import tomllib
 
+import shipping_evidence as automated
 from reinsly.governance import read_proof, valid_review
 from reinsly.repository import git
 from reinsly.state import digest
@@ -49,6 +51,29 @@ def enrolled(root):
         return False
     protected(profile)
     return True
+
+
+def baseline_mode(root):
+    # Never select a relaxed policy from a candidate. Migration uses the prior gate.
+    baseline = git(root, "show", "refs/remotes/origin/main:.reinsly/config.toml")
+    policy = tomllib.loads(baseline.decode())["governance"]
+    mode = policy.get("approval", {}).get("mode")
+    check(mode in (None, "manual", "biometric", "off"), "Invalid baseline approval policy")
+    return mode
+
+
+def route(root):
+    mode = baseline_mode(root)
+    binary = automated.provider(root)
+    if enrolled(root):
+        check(mode in (None, "biometric") and binary is None, "Protected enrollment conflict")
+        return "native-required"
+    check(mode != "biometric", "Biometric approval requires protected enrollment")
+    if mode == "off":
+        check(binary is not None, "Protected evidence verifier and host trial required")
+        return "automatic"
+    check(binary is None, "Protected verifier conflict. Reconcile the prior policy")
+    return "operator"
 
 
 def invoke(root, operation, fields):
@@ -101,7 +126,7 @@ def prospective(root, post, timestamp):
     raw = (f"tree {post['tree']}\nparent {post['base']}\nauthor {identity('AUTHOR')}\n"
            f"committer {identity('COMMITTER')}\n\n{post['message']}\n")
     check(git(root, "rev-parse", "--show-object-format").strip() == b"sha256",
-          "Native approval requires SHA-256 Git")
+          "Protected delivery requires SHA-256 Git")
     data = raw.encode()
     return hashlib.sha256(b"commit " + str(len(data)).encode() + b"\0" + data).hexdigest()
 
@@ -131,7 +156,6 @@ def lookup(folder, branch, phase):
 
 def verify(root, folder, request, operation="verify"):
     """Never accept an unsigned owner assertion or a caller-supplied verification key."""
-    check(enrolled(root), "No protected enrollment")
     if request["phase"] == "postflight":
         delivery = request["delivery"]
         allowed = {"postflight": {"through"},
@@ -142,6 +166,13 @@ def verify(root, folder, request, operation="verify"):
     check(git(root, "remote", "get-url", "--push", "--all", "origin").decode() == ORIGIN + "\n"
           and git(root, "remote", "get-url", "--all", "origin").decode() == ORIGIN + "\n",
           "Unexpected repository destination")
+    selected = route(root)
+    check(selected != "operator", "No protected enrollment")
+    if selected == "automatic":
+        check(operation != "confirm", "Human confirmation is disabled")
+        binary = automated.provider(root)
+        check(binary is not None, "Protected evidence verifier unavailable")
+        return automated.verify(binary, root, ORIGIN, request, operation)
     labels, evidence = review(folder, request)
     fields = {k: request[k] for k in ("branch", "scope", "risk", "base", "main", "policy", "phase")}
     fields.update(checkout=str(checkout_path(root)), origin=ORIGIN, request=digest(request),

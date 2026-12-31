@@ -79,12 +79,14 @@ def _policy_current(config, expected):
 def project_report(config, candidate, evidence, *, observations=None, deep=False,
                    require_session_limit=False, handoff=None, verify_handoff=None,
                    require_cleanup=False, run_id=None, cleanup_scope=None, cleanup_project=None,
-                   verify_cleanup=None, **context):
+                   verify_cleanup=None, _delivery_phase=None, **context):
     issues = []
     warnings = []
     policy = config.policy_digest()
     mode = config.get("governance.mode", "off")
-    report = dict(issues=issues, warnings=warnings, mode=mode, external_policy="unverified")
+    report = dict(issues=issues, warnings=warnings, mode=mode, external_policy="unverified",
+                  approval_mode=config.get("governance.approval.mode"), approval="unchecked")
+    phase = context.get("phase") or _delivery_phase
 
     def changed_policy():
         from .cleanup import unavailable
@@ -127,7 +129,7 @@ def project_report(config, candidate, evidence, *, observations=None, deep=False
                 raise ValueError
         except (ValueError, OSError, RecursionError):
             issues.append("Missing, malformed, failed or mismatched candidate evidence")
-    if managed and context.get("phase") == "preflight":
+    if managed and phase == "preflight":
         if require_cleanup or run_id is not None:
             issues.append("Cleanup completion requires postflight")
     elif managed:
@@ -148,7 +150,7 @@ def project_report(config, candidate, evidence, *, observations=None, deep=False
             target = issues if mandatory else warnings
             target.append("Cleanup incomplete. Reconcile the private run with its owner. "
                           + ", ".join(cleanup["reasons"]))
-    if context.get("phase") or require_session_limit:
+    if phase or require_session_limit:
         from .session_limit import run_limit
         status = run_limit(config.root, config, "status")["status"]
         report["session_limit"] = status
@@ -161,6 +163,48 @@ def project_report(config, candidate, evidence, *, observations=None, deep=False
                                             handoff, verify_handoff)
     if not _policy_current(config, policy):
         return changed_policy()
+    return report
+
+
+def delivery_report(config, candidate, evidence, *, trusted_policy, phase, base, scope_id,
+                    risk=None, verify=None, verify_approval=None, cleanup_scope=None, **options):
+    """Check a phase against the shipping caller's protected baseline. Grants no Git authority."""
+    from .config import identifier, PHASES
+
+    context = dict(phase=phase, base=base, risk=risk, scope_id=scope_id)
+    if config.get("governance.mode", "off") == "off":
+        quality = dict(_delivery_phase=phase, cleanup_scope=scope_id)
+    else:
+        quality = dict(context, verify=verify)
+    report = project_report(config, candidate, evidence, **quality, **options)
+
+    def block(reason):
+        report["issues"].append(reason)
+        report.update(status="BLOCKED", approval="unverified")
+        return report
+
+    if (phase not in PHASES or not identifier(scope_id) or not isinstance(base, str) or not base
+            or (cleanup_scope is not None and cleanup_scope != scope_id)
+            or not isinstance(candidate, str) or not candidate or (phase == "preflight" and candidate != base)
+            or not _policy_current(config, trusted_policy)):
+        return block("Delivery context or trusted project policy mismatch")
+    if report["issues"]:
+        return report
+    mode = report["approval_mode"]
+    if mode == "off":
+        report["approval"] = "off"
+        return report
+    try:
+        verified = (mode in ("manual", "biometric") and callable(verify_approval) and
+                    verify_approval(root=config.root, mode=mode, candidate=candidate,
+                                    policy_digest=trusted_policy, **context) is True)
+    except Exception:
+        verified = False
+    if not verified or not _policy_current(config, trusted_policy):
+        return block("Required project approval unavailable or invalid")
+    # Approval can take time. Recheck policy, deadlines, candidate and vetoes before returning.
+    report = project_report(config, candidate, evidence, **quality, **options)
+    report["approval"] = "verified"
     return report
 
 
