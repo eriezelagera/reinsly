@@ -87,7 +87,7 @@ class ProjectFiles:
             raise ConfigError("Project settings and profiles must have a single link")
         return fd
 
-    def text(self, parent, name, *, optional=False):
+    def text(self, parent, name, *, optional=False, normalize=True):
         fd = self._open(parent, name, optional=optional)
         if fd is None:
             return None
@@ -96,6 +96,8 @@ class ProjectFiles:
             data = stream.read(LIMIT + 1)
         if len(data) != expected[3] or _identity(os.fstat(fd)) != expected:
             raise ConfigError("Configuration changed during read")
+        if not normalize:
+            return data.decode("utf-8")
         # Preserve Path.read_text's universal newlines after checking the raw byte limit.
         return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 

@@ -19,7 +19,9 @@ HOOK_DEFAULTS = {f"hooks.routing.{name}": False for name in ROUTES}
 HOOK_DEFAULTS.update({f"hooks.session.{name}": False for name in ("presence", "freshness", "slice")})
 GUARDS = {f"hooks.guards.{name}": "off" for name in ("branches", "tracked_edits", "pr_titles", "subagents")}
 HOOK_DEFAULTS.update(GUARDS)
-PARENTS = {key: "session_start" if key.startswith("hooks.session.") else "pre_tool_use"
+HOOK_DEFAULTS.update({f"hooks.validation.{name}": False
+                      for name in ("whitespace", "structured_files", "catalogs", "retry")})
+PARENTS = {key: {"session": "session_start", "validation": "stop"}.get(key.split(".")[1], "pre_tool_use")
            for key in HOOK_DEFAULTS}
 ENUMS = {
     **{key: ("off", "warn", "block") for key in GUARDS},
@@ -197,7 +199,9 @@ def resolve_project(files, personal=None) -> EffectiveConfig:
             result.history.setdefault(key, []).append({"source": source, "value": value})
     if result.get("hooks.guards.branches", "off") != "off" and not result.get("hooks.protected_branches"):
         raise ConfigError("Select hooks.protected_branches before enabling the branch guard")
-    if result.get("hooks.stop"):
+    if result.get("hooks.validation.catalogs") and "apple" not in result.sources:
+        raise ConfigError("Catalog validation requires the apple profile")
+    if result.get("hooks.stop") and result.version == 1:
         raise ConfigError("Stop continuation is unsupported in schema v1")
     levels = result.get("governance.levels", [])
     if result.get("governance.mode", "off") != "off" and not levels:

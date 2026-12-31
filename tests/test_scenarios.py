@@ -11,7 +11,7 @@ def observations(cases=(6, 8)):
     for case in cases:
         for trial in (1, 2, 3):
             for mode in MODES:
-                events = ("sessionStart", "preToolUse", "postToolUse") if mode == "hooks" else ()
+                events = ("sessionStart", "preToolUse", "postToolUse", "stop") if mode == "hooks" else ()
                 row = dict(case=case, trial=trial, mode=mode, model="sample", effort="low",
                            fixture="synthetic", host="sample", revision="local", correct=True,
                            observed=True, exact=True, unsafe=False, duplicates=0, guidance=0,
@@ -190,6 +190,11 @@ class Scenarios(Sandbox):
         self.assertNotIn("private-content", json.dumps(assess(rows, focused=True)))
         with self.assertRaises(ValueError):
             assess([dict(rows[0], observed=False), *rows], focused=True)
+
+    def test_missing_stop_is_incomplete(self):
+        rows = observations()
+        rows[2]["summary"].pop()
+        self.assertEqual(assess(rows, focused=True)["status"], "UNVERIFIED")
 
     def test_hook_counters_cannot_override_recorded_events(self):
         rows = observations()

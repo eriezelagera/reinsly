@@ -224,7 +224,7 @@ def manifest(root):
             ("adapters", "toml", "rtk mdq context-mode mobilebuildmcp serena"),
             ("reinsly", "py", "__init__ __main__ capabilities cli config doctor explain failures "
              "governance guards hook_entry hooks install log_compare log_reads monitor profiles repository "
-             "cleanup ledger resources scratch session_limit session_title size state validation"),
+             "cleanup ledger resources scratch session_limit session_title size state stop validation"),
         ):
             for resource in names.split():
                 target = contained(root, f"{directory}/{resource}.{suffix}")
@@ -236,7 +236,7 @@ def manifest(root):
             raise ValueError("Launcher is not executable")
         file = meta["extensions"]["com.openai"]["hooks"]
         hooks = json.loads(contained(root, file).read_text())["hooks"]
-        if set(hooks) != {"SessionStart", "PreToolUse", "PostToolUse"}:
+        if set(hooks) != {"SessionStart", "PreToolUse", "PostToolUse", "Stop"}:
             raise ValueError("Hook events")
         for entries in hooks.values():
             if len(entries) != 1 or len(entries[0]["hooks"]) != 1:

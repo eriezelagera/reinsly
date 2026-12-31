@@ -160,7 +160,19 @@ No handler launches agents, executes user input or grants permission.
 
 An [opted-in deadline](configuration.md#session-deadline) may produce one handoff cue at startup, resume or compaction. Provider and none suppress it. No background timer or forced termination runs.
 
-Core registers three synchronous events. Handler input is capped at 128 KiB, timeout at one second. Events outside supported shapes are ignored. Review the exact installed commands and trust status in the host. Do not bypass trust. Hook delivery can vary by host. No Stop, permission, prompt, telemetry or compaction handler is registered.
+Core registers four synchronous events. Handler input is capped at 128 KiB, timeout at one second. Events outside supported shapes are ignored. Review the exact installed commands and trust status in the host. Do not bypass trust. Hook delivery can vary by host. No permission, prompt, telemetry or compaction handler is registered.
+
+Stop is dormant by default. With a valid schema 2 policy it can check staged
+and unstaged Git whitespace and parse changed JSON, TOML and optional Apple
+catalogs, including untracked files for syntax. These are hints, never proof
+of a clean tree, correct project settings or complete review. Use explicit
+validation for ignored files, submodules, invalid project settings or missed
+delivery. Git filters, linked worktrees, unsafe file bindings, outputs or
+files over 64 KiB, more than 24 selected files per pass or the 550 ms check
+budget can leave checks incomplete. An incomplete check warns without blocking.
+Only deterministic failures with retry enabled and an explicit false
+`stop_hook_active` can block. Subsequent or unknown states warn. Keep exactly
+one continuation owner. No paths or tool output appear in Stop responses.
 
 - SessionStart gives a startup hint for required capabilities. Warn and block also prompt workflow selection once at startup. In auto mode, a fork gets a local checkpoint reminder. Set continuity owner to reinsly for resume and compact reminders too. Provider and none suppress these reminders. Clear and fork do not replay prior authorization.
 - For local logs over 64 KiB, PreToolUse can advise a complete search with bounded results. It checks file metadata for literal names in simple discovery commands, full reads and prefix or tail samples. It skips symlinks, pipelines, expansions and ambiguous paths. This is a once-per-session advisory. It cannot undo an earlier read or guarantee a bounded result.
