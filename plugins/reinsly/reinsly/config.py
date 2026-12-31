@@ -13,6 +13,10 @@ RESOURCE_CLASSES = PROTECTED | {
     "process", "recording", "simulator", "simulator_pair", "session_defaults",
     "build_tree", "test_products", "test_result", "temporary_export", "release_log",
 }
+# Schema 2 makes each shared route a separate project decision.
+ROUTES = ("shell", "markdown", "semantic", "logs", "apple")
+HOOK_DEFAULTS = {f"hooks.routing.{name}": False for name in ROUTES}
+PARENTS = {key: "pre_tool_use" for key in HOOK_DEFAULTS}
 ENUMS = {
     "cleanup.mode": ("off", "advisory", "required"),
     "governance.mode": ("off", "advisory", "required"),
@@ -23,6 +27,7 @@ ENUMS = {
     **{f"tools.{c}.mode": MODES for c in CAPS},
 }
 FLAGS = {f"hooks.{h}" for h in HOOKS} | {"communication.prefer_tables", "communication.summary", "session.auto_title"}
+FLAGS.update(HOOK_DEFAULTS)
 PROVIDERS = {f"tools.{c}.provider" for c in CAPS}
 ARRAYS = {f"tools.{c}.fallback" for c in CAPS} | {
     "cleanup.retain", "cleanup.manual",
@@ -125,6 +130,14 @@ class EffectiveConfig:
     local: dict = field(default_factory=dict)
     personal: dict | None = field(default=None, repr=False)
 
+    version: int = 1
+
+    def hook_setting(self, key):
+        """Return the active value after the parent event veto."""
+        if not self.get("hooks." + PARENTS[key]):
+            return HOOK_DEFAULTS[key]
+        return self.get(key, True)
+
     @property
     def capabilities(self):
         return (*CAPS, *self.local)
@@ -137,7 +150,8 @@ class EffectiveConfig:
     def policy_digest(self):
         from .state import digest
         return digest({k: self.get(k) for k in self.history
-                       if k == "continuity.checkpoint_dir" or k.startswith(
+                       if (self.version == 2 and k.startswith("hooks.")) or
+                       k == "continuity.checkpoint_dir" or k.startswith(
                            ("governance.", "enforcement.", "policy.", "tools.", "cleanup."))})
 
     def get(self, key, default=None):
@@ -155,7 +169,10 @@ def resolve(root, personal=None, *, discover=False) -> EffectiveConfig:
 
 
 def resolve_project(files, personal=None) -> EffectiveConfig:
-    result = EffectiveConfig(root=Path(files.root))
+    result = EffectiveConfig(root=Path(files.root), version=files.version)
+    if result.version == 2:
+        for key, value in HOOK_DEFAULTS.items():
+            result.history[key] = [{"source": "default", "value": value}]
     if personal is not None:
         # Reapply the same caller preferences when re-reading project policy.
         from copy import deepcopy
@@ -163,6 +180,8 @@ def resolve_project(files, personal=None) -> EffectiveConfig:
     for source, data in layers(files, result.personal):
         result.sources.append(source)
         for key, value in leaves(data):
+            if key in HOOK_DEFAULTS and (result.version != 2 or source != "project"):
+                raise ConfigError(f"{key} requires a schema 2 project setting")
             check(key, value, source)
             result.history.setdefault(key, []).append({"source": source, "value": value})
     if result.get("hooks.stop"):

@@ -1,6 +1,31 @@
 # Project configuration
 
-No file is required. Inside a Git checkout use its root, otherwise pass `--root` before the command. A present `.reinsly/config.toml` must declare schema 1.
+No file is required. Inside a Git checkout use its root, otherwise pass `--root` before the command. A present `.reinsly/config.toml` must declare schema 1 or 2.
+
+## Shared hook ownership
+
+Schema 1 preserves existing routing. Schema 2 starts with each PreToolUse route off.
+Set only the routes the project wants Core to handle. These keys are project-only.
+The existing event switches, provider preferences and fallback checks still apply.
+The PreToolUse switch takes precedence. SessionStart and PostToolUse keep their
+existing defaults, so carry forward explicit event switches during migration.
+
+```toml
+schema_version = 2
+hooks.session_start = false
+hooks.pre_tool_use = true
+hooks.post_tool_use = false
+hooks.routing.shell = true
+hooks.routing.markdown = true
+```
+
+Other boolean routes are `semantic`, `logs` and `apple`. Use `reinsly explain --json`
+to check the source, parent event and effective switch. Core ownership means
+the route is selected. It does not prove delivery or detect other hook owners.
+An unassigned route may still be handled locally. Install a compatible reader
+before editing the project and restore compatible settings before rollback.
+
+## Schema 1 example
 
 ```toml
 schema_version = 1
