@@ -19,7 +19,8 @@ class DirectCommands(Sandbox):
         policy = resolve(self.root)
         for command in ("git  push origin main", "git\tcommit", "git commit -m '--dry-run'",
                         "git update-ref -d refs/heads/main", "git branch -D topic main",
-                        "git push origin topic#1:main"):
+                        "git push origin topic#1:main", "git push --quiet origin HEAD:main",
+                        "git push -q --no-verify origin main"):
             self.assertTrue(route_candidate(command.encode()))
             self.assertTrue(violation(policy, dict(tool_name="Bash", tool_input={"command": command})))
         for command in ("git push origin topic # main", "git branch -f topic main",

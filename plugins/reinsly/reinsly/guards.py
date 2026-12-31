@@ -58,7 +58,9 @@ def protected(args, root, names):
         return bool(rest) and rest[0].removeprefix("refs/heads/") in names
     if op == "push":
         operands = [arg for arg in rest if arg not in ("--delete", "-d", "--force", "-f", "-u",
-                                                       "--set-upstream", "--force-with-lease")]
+                                                       "--set-upstream", "--force-with-lease", "--quiet", "-q",
+                                                       "-v", "--verbose", "--progress", "--porcelain", "--atomic",
+                                                       "--no-verify", "--no-progress", "--signed", "--no-signed")]
         if any(arg.startswith("-") for arg in operands):
             return False
         return any(ref.lstrip("+").split(":")[-1].removeprefix("refs/heads/") in names
