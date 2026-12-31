@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest an improvement to a Reinsly workflow.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Use synthetic examples without private data, paths or logs.
+        [Report possible vulnerabilities privately](https://github.com/eriezelagera/reinsly/security/advisories/new).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Name the plugin or tool and describe where the current workflow falls short.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a successful result look like?
+      description: Give an example and mention any safeguards that should stay in place.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What have you tried?
+      description: Describe any workarounds or alternatives and their limitations.
