@@ -39,7 +39,7 @@ def pre(event, policy, scope):
                                          "before the first run and after destination changes."), False
         if tool == "apply_patch":
             data = event.get("tool_input")
-            patch = data.get("input") if isinstance(data, dict) else data
+            patch = data.get("command", data.get("input")) if isinstance(data, dict) else data
             if isinstance(patch, str) and re.search(
                     r"(?m)^\*\*\* (?:(?:Update|Add|Delete) File|Move to): [^\r\n]+\.swift\r?$", patch):
                 return "apple-swift", "Before Swift edits, check scope, project preflight and affected targets.", False
