@@ -81,9 +81,20 @@ def push_targets(args, names):
             dry = option != "--no-dry-run"
         if option == "--repo":
             remote = True
-    refs = operands if remote else operands[1:]
-    return not dry and any(ref.lstrip("+").split(":")[-1].removeprefix("refs/heads/") in names
-                           for ref in refs)
+    if dry:
+        return False
+    refs = iter(operands if remote else operands[1:])
+    for ref in refs:
+        if ref == "tag":
+            # Git expands this two-argument form into refs/tags/<name>.
+            next(refs, None)
+            continue
+        destination = ref.removeprefix("+").rsplit(":", 1)[-1]
+        if destination.startswith("refs/") and not destination.startswith("refs/heads/"):
+            continue
+        if destination.removeprefix("refs/heads/") in names:
+            return True
+    return False
 
 
 def tracked_edit(args, root, cwd):

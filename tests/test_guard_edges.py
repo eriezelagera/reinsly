@@ -22,12 +22,14 @@ class DirectCommands(Sandbox):
                         "git push origin topic#1:main", "git push --quiet origin HEAD:main",
                         "git push -q --no-verify origin main", "git push -qf origin HEAD:main",
                         "git push -u4q --repo=origin HEAD:main", "git push -o note origin main",
-                        "git push --force-with-lease=main:abc origin HEAD:main"):
+                        "git push --force-with-lease=main:abc origin HEAD:main",
+                        "git push -qf origin tag main HEAD:refs/heads/main"):
             self.assertTrue(route_candidate(command.encode()))
             self.assertTrue(violation(policy, dict(tool_name="Bash", tool_input={"command": command})))
         for command in ("git push origin topic # main", "git branch -f topic main",
                         "git push origin main#topic", "git commit --dry-run",
-                        "git push -qnf origin HEAD:main", "git push -o main origin topic"):
+                        "git push -qnf origin HEAD:main", "git push -o main origin topic",
+                        "git push -qf origin tag main", "git push origin HEAD:refs/tags/main"):
             self.assertFalse(violation(policy, dict(tool_name="Bash", tool_input={"command": command})))
         file.write_text(file.read_text() + '\nnaming.suffix="fixture"')
         self.assertNotEqual(policy.policy_digest(), resolve(self.root).policy_digest())
