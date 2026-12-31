@@ -2,7 +2,7 @@
 import sys
 
 ROUTE_MARKERS = (b"xcodebuild ", b".log", b'"git status"', b'"git diff --stat"',
-                 b"git commit", b"git push", b"git branch", b"git update-ref", b"sed -i",
+                 b"commit", b"push", b"branch", b"update-ref", b"-i",
                  b'"git status -', b'"git log --oneline"')
 
 

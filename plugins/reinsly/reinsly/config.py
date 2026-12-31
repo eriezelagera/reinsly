@@ -160,7 +160,7 @@ class EffectiveConfig:
     def policy_digest(self):
         from .state import digest
         return digest({k: self.get(k) for k in self.history
-                       if (self.version == 2 and k.startswith("hooks.")) or
+                       if (self.version == 2 and (k.startswith("hooks.") or k == "naming.suffix")) or
                        k == "continuity.checkpoint_dir" or k.startswith(
                            ("governance.", "enforcement.", "policy.", "tools.", "cleanup."))})
 

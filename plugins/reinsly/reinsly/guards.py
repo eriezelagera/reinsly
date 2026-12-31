@@ -31,18 +31,30 @@ def session_notes(policy, source, now):
 
 def protected(args, root, names):
     """Only direct literal forms. Never guess the remote or destination."""
-    if not args or "--dry-run" in args or (args[0] == "push" and "-n" in args):
+    if not args:
         return False
     op, *rest = args
     if op == "commit":
+        options = iter(rest)
+        for item in options:
+            if item == "--":
+                break
+            if item == "--dry-run":
+                return False
+            if item in ("-m", "--message", "-F", "--file", "-C", "-c", "--author", "--date"):
+                next(options, None)
         head = root / ".git/HEAD"
         if head.parent.is_symlink() or head.is_symlink() or not head.is_file():
             return False
         with head.open("rb") as stream:
             return stream.read(512).strip() in {b"ref: refs/heads/" + name.encode() for name in names}
     if op == "branch":
-        return len(rest) >= 2 and rest[0] in ("-d", "-D", "-f") and rest[1] in names
+        if rest[:1] in (["-d"], ["-D"]):
+            return any(arg in names for arg in rest[1:])
+        return len(rest) >= 2 and rest[0] == "-f" and rest[1] in names
     if op == "update-ref":
+        if rest[:1] == ["-d"]:
+            rest = rest[1:]
         return bool(rest) and rest[0].removeprefix("refs/heads/") in names
     if op == "push":
         operands = [arg for arg in rest if arg not in ("--delete", "-d", "--force", "-f", "-u",
@@ -65,11 +77,15 @@ def tracked_edit(args, root, cwd):
     if not target.is_relative_to(root) or target.resolve() != target or not target.is_file():
         return False
     import subprocess
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    from shutil import which
+    binary = which("git", path=os.defpath)
+    if not binary or not os.path.isabs(binary) or Path(binary).resolve().is_relative_to(root):
+        return False
+    env = {"PATH": os.defpath}
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                GIT_NO_LAZY_FETCH="1")
     try:
-        return subprocess.run(["git", "-c", "core.fsmonitor=false", "--literal-pathspecs", "ls-files",
+        return subprocess.run([binary, "-c", "core.fsmonitor=false", "--literal-pathspecs", "ls-files",
                                "--cached", "--error-unmatch", "--", str(target.relative_to(root))],
                               cwd=root, env=env, timeout=0.25, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
@@ -100,7 +116,7 @@ def violation(policy, event):
     if not isinstance(command, str) or re.search(r"[;&|<>$\x60\n\r]", command):
         return
     try:
-        words = shlex.split(command)
+        words = shlex.split(command, comments=True)
     except ValueError:
         return
     if words[:1] == ["rtk"]:
