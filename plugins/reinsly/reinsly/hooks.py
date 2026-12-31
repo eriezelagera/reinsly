@@ -170,7 +170,7 @@ def handle(event, policy, state):
         if level == "block" and required:
             return {"hookSpecificOutput": {"hookEventName": kind, "permissionDecision": "deny",
                                            "permissionDecisionReason": note + " Stop if the required route is unavailable."}}
-        if level in ("warn", "block") and key != "large-log":
+        if level in ("warn", "block") and key not in ("large-log", "apple-swift", "apple-destination"):
             # One warning and one escalation per route, even across concurrent calls.
             if update_state(state, {field: [key]}, now, claim=True):
                 return {"hookSpecificOutput": {"hookEventName": kind, "additionalContext": "Warning: " + note}}

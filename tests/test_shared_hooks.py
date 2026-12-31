@@ -125,8 +125,10 @@ class SharedHooks(Sandbox):
             self.configure(settings)
             self.assertFalse(self.event(tool=build))
             self.assertFalse(self.event(tool="apply_patch", tool_input=patch))
-        self.configure('profiles=["apple"]\nhooks.routing.apple=true')
-        self.assertIn("destination", self.event(tool=build)["hookSpecificOutput"]["additionalContext"])
+        self.configure('profiles=["apple"]\nhooks.routing.apple=true\nenforcement.tool_routing="warn"')
+        note = self.event(tool=build)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("destination", note)
+        self.assertNotIn("Warning", note)
         self.assertFalse(self.event(tool=build))
         self.assertFalse(self.event(tool="apply_patch", tool_input={"input": "print('File.swift')"}))
         self.assertIn("Swift", self.event(tool="apply_patch", tool_input=patch)
