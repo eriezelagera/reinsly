@@ -18,10 +18,12 @@ class DirectCommands(Sandbox):
         (self.root / ".git/HEAD").write_text("ref: refs/heads/main")
         policy = resolve(self.root)
         for command in ("git  push origin main", "git\tcommit", "git commit -m '--dry-run'",
-                        "git update-ref -d refs/heads/main", "git branch -D topic main"):
+                        "git update-ref -d refs/heads/main", "git branch -D topic main",
+                        "git push origin topic#1:main"):
             self.assertTrue(route_candidate(command.encode()))
             self.assertTrue(violation(policy, dict(tool_name="Bash", tool_input={"command": command})))
-        for command in ("git push origin topic # main", "git branch -f topic main", "git commit --dry-run"):
+        for command in ("git push origin topic # main", "git branch -f topic main",
+                        "git push origin main#topic", "git commit --dry-run"):
             self.assertFalse(violation(policy, dict(tool_name="Bash", tool_input={"command": command})))
         file.write_text(file.read_text() + '\nnaming.suffix="fixture"')
         self.assertNotEqual(policy.policy_digest(), resolve(self.root).policy_digest())

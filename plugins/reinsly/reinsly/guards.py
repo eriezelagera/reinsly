@@ -116,7 +116,12 @@ def violation(policy, event):
     if not isinstance(command, str) or re.search(r"[;&|<>$\x60\n\r]", command):
         return
     try:
-        words = shlex.split(command, comments=True)
+        words = shlex.split(command)
+        # A hash inside a ref is data. Skip trailing shell comments only.
+        for i, word in enumerate(words):
+            if word.startswith("#"):
+                words = words[:i]
+                break
     except ValueError:
         return
     if words[:1] == ["rtk"]:
