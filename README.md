@@ -81,6 +81,12 @@ plugins/reinsly/bin/reinsly explain enforcement.validation
 
 The default is `adaptive`. A project using the `strict` profile inherits `required`. To see which setting wins in your own repository, pass `--root /path/to/project` before `explain`.
 
+## How Reinsly ships itself
+
+This repository uses its own [project configuration](.reinsly/config.toml) to choose checks by risk. A documentation edit needs a scope check before work starts. Changes to the shipping rules also need an independent design review. Every delivery candidate requires the offline suite and an independent review of the exact change.
+
+See the [contributor shipping procedure](docs/shipping.md) before editing. It covers local Git hooks, private evidence and pull requests. Installing either plugin in another project leaves that project's shipping rules unchanged.
+
 ## Verify the checkout
 
 Check changed links and examples for documentation edits. For behavior changes, run the affected tests. For example, to check skill metadata and links, run `python3 -B -m unittest discover -s tests -p test_skills.py`.

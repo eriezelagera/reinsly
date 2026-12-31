@@ -1,0 +1,22 @@
+schema_version = 1
+
+[governance]
+mode = "required"
+levels = ["low", "medium", "high", "very_high"]
+
+[governance.preflight]
+low = ["scope"]
+medium = ["scope", "impact"]
+high = ["scope", "impact", "design"]
+very_high = ["scope", "impact", "design", "direction", "independent_review"]
+
+[governance.postflight]
+low = ["documentation", "offline", "independent_review"]
+medium = ["focused_tests", "primary_review", "offline", "independent_review"]
+high = ["regression", "primary_review", "offline", "independent_review"]
+very_high = ["regression", "primary_review", "host_applicability", "offline", "independent_review"]
+
+[size]
+include = ["plugins/**", "scripts/**", ".githooks/**", ".github/**", ".reinsly/**", ".agents/plugins/**", ".agents/skills/**"]
+exclude = ["plugins/**/references/**"]
+reference = 500

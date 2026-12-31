@@ -19,3 +19,9 @@ For logs, search the entire permitted range and return only counts and bounded m
 ## Workspace continuity
 
 After a fork or workspace switch, read the current project's designated checkpoint or task file before replying, even in read-only mode. Report any access failure and never carry over prior approvals. For work spanning sessions, use the [checkpoint workflow](plugins/reinsly/references/checkpoints.md) with `.agents/local/<task>.md`.
+
+## Repository shipping
+
+Use [ship-reinsly](.agents/skills/ship-reinsly/SKILL.md) and the [shipping procedure](docs/shipping.md) before implementation and delivery. Start from a clean, named working branch and obtain verified preflight before edits. Classify mixed changes at the highest applicable risk. Never backfill review or authorization.
+
+Require independent review of every final candidate, plus design review for very high risk. Keep the local checks effective without installed plugins. Never write owner approvals on behalf of a reviewer or operator. Block delivery on missing evidence, private commit emails, failed checks or unexpected drift. Use a PR for integration. Direct pushes to main are forbidden. Commit, push, PR, merge and publication each require explicit authority for that action.

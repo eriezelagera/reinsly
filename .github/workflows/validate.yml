@@ -1,0 +1,35 @@
+name: Validate Reinsly
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.x"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Check PR naming
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          plugins/reinsly/bin/reinsly check-name branch "$BRANCH"
+          plugins/reinsly/bin/reinsly check-name pr-title "$TITLE"
+      - name: Verify both packages
+        run: plugins/reinsly/bin/reinsly validate --scope package
+      - name: Run offline tests including skills, documentation and shipping
+        run: python3 -B -m unittest discover -s tests
