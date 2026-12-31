@@ -27,6 +27,7 @@ ENUMS = {
     **{key: ("off", "warn", "block") for key in GUARDS},
     "cleanup.mode": ("off", "advisory", "required"),
     "governance.mode": ("off", "advisory", "required"),
+    "governance.approval.mode": ("off", "manual", "biometric"),
     "communication.verbosity": ("concise", "standard", "detailed"),
     "continuity.owner": OWNERS,
     "enforcement.validation": ("adaptive", "required"),
@@ -74,7 +75,7 @@ def check(key, value, source):
         raise ConfigError("Mandatory capabilities belong to the project")
     local_field = key.rsplit(".", 1)[1] if key.startswith("tools.local_") else None
     if local_field or key.startswith("cleanup.") or key in (
-            "governance.mode", "session.limit_hours", "continuity.checkpoint_dir"):
+            "governance.mode", "governance.approval.mode", "session.limit_hours", "continuity.checkpoint_dir"):
         if source != "project":
             raise ConfigError("Only the project may set " + key)
     if key in ("session.limit_hours", "size.reference"):
@@ -161,7 +162,9 @@ class EffectiveConfig:
 
     def policy_digest(self):
         from .state import digest
+        # Preserve existing evidence for projects that never selected an approval mode.
         return digest({k: self.get(k) for k in self.history
+                       if k != "governance.approval.mode" or self.history[k][-1]["source"] == "project"
                        if (self.version == 2 and (k.startswith("hooks.") or k == "naming.suffix")) or
                        k == "continuity.checkpoint_dir" or k.startswith(
                            ("governance.", "enforcement.", "policy.", "tools.", "cleanup."))})
@@ -182,6 +185,7 @@ def resolve(root, personal=None, *, discover=False) -> EffectiveConfig:
 
 def resolve_project(files, personal=None) -> EffectiveConfig:
     result = EffectiveConfig(root=Path(files.root), version=files.version)
+    result.history["governance.approval.mode"] = [{"source": "default", "value": "off"}]
     if result.version == 2:
         for key, value in HOOK_DEFAULTS.items():
             result.history[key] = [{"source": "default", "value": value}]

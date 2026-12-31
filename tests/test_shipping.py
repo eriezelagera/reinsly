@@ -33,6 +33,8 @@ class Shipping(Sandbox):
         config = self.repo / ".reinsly/config.toml"
         config.parent.mkdir()
         shutil.copyfile(ROOT / ".reinsly/config.toml", config)
+        if self._testMethodName == "test_automatic_trial":
+            shutil.copytree(ROOT / ".githooks", self.repo / ".githooks")
         if self._testMethodName in {"test_trial", "test_expired_preflight_transaction"}:
             for folder in ("scripts", ".githooks", "plugins/reinsly"):
                 shutil.copytree(ROOT / folder, self.repo / folder)
@@ -77,6 +79,148 @@ class Shipping(Sandbox):
         self.check("preflight", **self.scope)
         (self.repo / "README.md").write_text("# Example\n")
         self.git("add", "README.md")
+
+    def select_mode(self, mode):
+        path = self.repo / ".reinsly/config.toml"
+        path.write_text((ROOT / ".reinsly/config.toml").read_text() +
+                        (f'\n[governance.approval]\nmode="{mode}"\n' if mode else ""))
+        self.git("add", ".reinsly/config.toml")
+        self.git("commit", "-qm", "chore: select policy")
+        self.base = self.git("rev-parse", "HEAD")
+        self.git("update-ref", gate.MAIN, self.base)
+
+    def test_protected_migration(self):
+        api = gate.approvals
+        self.assertEqual(api.route(self.repo), "operator")
+        for mode in ("manual", "biometric", "off", None):
+            self.select_mode(mode)
+            with patch.object(api, "enrolled", return_value=True):
+                if mode in ("manual", "off"):
+                    with self.assertRaises(ValueError):
+                        api.route(self.repo)
+                else:
+                    self.assertEqual(api.route(self.repo), "native-required")
+            if mode in ("off", "biometric"):
+                with self.assertRaises(ValueError):
+                    api.route(self.repo)
+            else:
+                self.assertEqual(api.route(self.repo), "operator")
+            with patch.object(api.automated, "provider", return_value="protected"):
+                if mode == "off":
+                    self.assertEqual(api.route(self.repo), "automatic")
+                else:
+                    with self.assertRaises(ValueError):
+                        api.route(self.repo)
+        self.select_mode("manual")
+        shutil.copyfile(ROOT / ".reinsly/config.toml", self.repo / ".reinsly/config.toml")
+        self.assertEqual(api.route(self.repo), "operator")
+        with self.assertRaisesRegex(ValueError, "baseline"):
+            self.check("preflight", **self.scope)
+
+    def test_prior_route_allows_unrelated_config_edits(self):
+        self.scope["risk"] = "very_high"
+        self.stage()
+        path = self.repo / ".reinsly/config.toml"
+        path.write_text(path.read_text().replace("reference = 500", "reference = 501"))
+        self.git("add", ".reinsly/config.toml")
+        with patch.object(gate, "run_suite") as run:
+            self.check("test")
+            run.assert_called_once()
+        path.write_text(path.read_text() + '\n[governance.approval]\nmode="off"\n')
+        self.git("add", ".reinsly/config.toml")
+        self.assertEqual(gate.approvals.route(self.repo), "operator")
+        with self.assertRaisesRegex(ValueError, "baseline|Preflight context"):
+            self.check("test")
+
+    def test_automatic_trial(self):
+        import native_delivery
+        api = gate.approvals
+        self.select_mode("off")
+        self.git("remote", "set-url", "origin", api.ORIGIN)
+        decisions, consumed = {}, set()
+
+        def provider(binary, operation, context):
+            request = context["request"]
+            phase = request["phase"]
+            if phase not in decisions or gate.digest(decisions[phase][0]) != gate.digest(context):
+                raise ValueError("No trusted evidence")
+            if operation.startswith("consume-"):
+                if operation in consumed:
+                    raise ValueError("replay")
+                consumed.add(operation)
+            return dict(operation=operation, receipt=decisions[phase][1])
+
+        def certify(phase):
+            request, = [p for p in map(gate.read_proof, self.folder.glob("*.request.json"))
+                        if p["phase"] == phase]
+            context = dict(version=1, project="reinsly", checkout=str(self.repo),
+                           origin=api.ORIGIN, request=request)
+            receipt = dict(binding=gate.digest(context), issued=int(time.time()), trial="a" * 64,
+                           passed=request["checks"], evidence={k: gate.digest(k) for k in request["checks"]},
+                           authority={})
+            if phase == "postflight":
+                receipt.update(review=dict(author="primary", reviewer="second", fresh=True,
+                                           isolated=True, eligible=True, outstanding=0, provenance="fixture"),
+                               authority={"commit": "b" * 64, "push": "c" * 64})
+            decisions[phase] = context, receipt
+            return request, receipt
+
+        with patch.object(api.automated, "provider", return_value="protected"), \
+                patch.object(api.automated, "invoke", provider), patch.object(api, "invoke") as touch:
+            with self.assertRaisesRegex(ValueError, "confirmation"):
+                self.check("preflight", confirm=True, **self.scope)
+            with self.assertRaisesRegex(ValueError, "No trusted evidence"):
+                self.check("preflight", **self.scope)
+            _, receipt = certify("preflight")
+            for changed in (dict(binding="b" * 64), dict(issued=0), dict(trial=""), dict(evidence={}),
+                            dict(passed=[]), dict(authority={"commit": "a" * 64})):
+                with patch.dict(receipt, changed), self.assertRaises(ValueError):
+                    self.check("preflight", **self.scope)
+            self.check("preflight", **self.scope)
+            (self.repo / "README.md").write_text("# Example\n")
+            self.git("add", "README.md")
+            with patch.object(gate, "run_suite") as suite:
+                self.check("test")
+                suite.assert_called_once()
+            args = dict(self.final, through="push", expected_old="0" * 64)
+            with self.assertRaisesRegex(ValueError, "No trusted evidence"):
+                self.check("postflight", **args)
+            post, receipt = certify("postflight")
+            for changed in (dict(authority={}), dict(review=dict(receipt["review"], eligible=False)),
+                            dict(review=dict(receipt["review"], outstanding=1))):
+                with patch.dict(receipt, changed), self.assertRaises(ValueError):
+                    self.check("postflight", **args)
+            self.check("postflight", **args)
+            date = post["delivery"]["timestamp"] + " +0000"
+            with patch.dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date):
+                oid = self.git("commit-tree", post["tree"], "-p", self.base, "-m", self.subject)
+            ref = "refs/heads/feat/example"
+            update = [f"{self.base} {oid} {ref}"]
+            os.environ["REINSLY_DELIVERY_REQUEST"] = gate.digest(post)
+            gate.pending_update(self.repo, update)
+            with self.assertRaisesRegex(ValueError, "replay"):
+                gate.pending_update(self.repo, update)
+            self.git("update-ref", ref, oid, self.base)
+            self.check("push")
+            def send(old):
+                with patch.object(gate, "protocol_lines", return_value=[f"{ref} {oid} {ref} {old}"]):
+                    self.check("pre-push", remote="origin", url=api.ORIGIN)
+            with self.assertRaisesRegex(ValueError, "remote revision"):
+                send(self.base)
+            send("0" * 64)
+            with self.assertRaisesRegex(ValueError, "replay"):
+                send("0" * 64)
+            self.assertEqual(consumed, {"consume-commit", "consume-push"})
+            touch.assert_not_called()
+            self.assertNotIn("reinsly.", self.git("config", "--local", "--name-only", "--list"))
+            # The push completed before its result was observed. Reconcile without another write.
+            with patch.dict(os.environ, {k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+                            clear=True), patch.object(native_delivery, "remote", return_value=oid), \
+                    patch.object(native_delivery, "execute") as write, patch("builtins.print"):
+                native_delivery.resume(self.repo, gate.digest(post))
+                write.assert_not_called()
+            with patch.object(api.automated, "provider", return_value=None), self.assertRaises(ValueError):
+                self.check("push")
 
     def test_native_branch_creation(self):
         # Use the real prepared-transaction hook in a disposable repository.

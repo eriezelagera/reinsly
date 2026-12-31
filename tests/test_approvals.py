@@ -17,6 +17,22 @@ import native_delivery
 
 
 class NativePolicy(unittest.TestCase):
+    def test_protected_evidence_transport(self):
+        adapter = approvals.automated
+        with tempfile.TemporaryDirectory() as d, patch.object(adapter.sys, "platform", "darwin"), \
+                patch.object(adapter, "INSTALL", Path(d) / "Shipping"), \
+                patch.object(adapter, "checkout_path", return_value=Path(d)):
+            self.assertIsNone(adapter.provider(Path(d)))
+            adapter.INSTALL.symlink_to(d)
+            with self.assertRaises(ValueError):
+                adapter.provider(Path(d))
+        for response in (b"{}", b'{"receipt":1,"receipt":2}', b"0" * 65537):
+            with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, response)) as run:
+                with self.assertRaises(ValueError):
+                    adapter.verify("protected", ROOT, approvals.ORIGIN, {"checks": []}, "verify")
+                self.assertEqual(run.call_args.args[0], ["protected", "verify"])
+                self.assertEqual(run.call_args.kwargs["env"], {"PATH": "/usr/bin:/bin"})
+
     def test_branch_lookup_requires_confirmed_absence(self):
         for status in (0, 1, 2, 128, 129):
             with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], status)):

@@ -6,7 +6,7 @@ This optional macOS companion applies only to the Reinsly checkout an administra
 
 For consumer projects, [project governance](configuration.md#project-checks) defaults to `off`. Only the repository can opt in by setting `[governance]` mode in `.reinsly/config.toml`. Use `advisory` for warnings or `required` with the project's risk and evidence rules. Reinsly itself explicitly requires shipping review. Its local gate rejects attempts to turn that requirement off.
 
-Touch ID is a separate, optional way to authenticate those reviews. It defaults to off and requires the protected record for that specific Reinsly checkout. Neither a tracked setting nor installing a plugin can enroll a checkout or disable an existing enrollment.
+[Human approval](configuration.md#human-approval) has its own project-only setting, `governance.approval.mode`, which defaults to `off` for consumers. Reinsly's existing shipping gate preserves the operator or enrolled route when this key is absent. Explicit `biometric` requires protected enrollment. Changing the setting to `manual` or `off` on an enrolled checkout blocks shipping until protected migration. Neither a tracked setting nor installing a plugin can enroll a checkout or disable an existing enrollment.
 
 ## What the owner sees
 

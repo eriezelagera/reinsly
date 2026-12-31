@@ -1,4 +1,4 @@
-"""Resume only the exact local commit and optional branch push authorized by Touch ID."""
+"""Resume only the exact local commit and optional branch push authorized by a protected verifier."""
 import os
 from pathlib import Path
 import subprocess
@@ -29,7 +29,7 @@ def execute(root, token, *args, date=None):
 
 
 def resume(root, token):
-    require(approvals.enrolled(root), "No protected enrollment")
+    require(approvals.route(root) != "operator", "No protected verifier")
     require(not any(k.startswith("GIT_") for k in os.environ), "Use a clean Git environment")
     for hook in ("commit-msg", "reference-transaction", "pre-push"):
         path = root / ".githooks" / hook

@@ -151,6 +151,25 @@ Inspect effective rows and the policy digest with `reinsly explain --risk high -
 
 The check IDs `delta` and `timing` are reserved for snapshot and preflight verification. Use distinct project IDs such as `team_delta` for other checks. Risk level names are independent of check IDs.
 
+### Human approval
+
+Human approval defaults to `off`. Set it only in the repository's `.reinsly/config.toml`. Both schema versions support it. Profiles and personal settings cannot supply it.
+
+```toml
+[governance.approval]
+mode = "off"
+```
+
+| Mode | What the project runner must verify |
+| --- | --- |
+| `off` | Run the project's checks without requesting human sign-off |
+| `manual` | Also verify an authorized operator's decision for this phase |
+| `biometric` | Also verify a decision from the project's enrolled biometric provider |
+
+Any row can accompany `governance.mode` set to `off`, `advisory` or `required`. For example, keep required tests and independent review by leaving the risk rows and `governance.mode = "required"` intact. Setting human approval to `off` does not waive checks, vetoes or permission to act. An opted-in approval still blocks delivery if quality checks are advisory or disabled.
+
+Use `reinsly explain --json` to see `approval_mode` and the source of `governance.approval.mode`. Adding, removing or changing an explicit selection changes the policy digest. A project must integrate its [delivery verifier](validation.md#delivery-approval) to enforce the selection. Installation never adds a Git gate or enrolls a user. Existing repository safeguards continue to apply.
+
 ### Project tools
 
 Use a project-only `tools.local_<id>` table per additional capability. Declare up to 32, each with explicit mode, distinct provider, nonempty operations and up to 64 operations in total. Built-ins and reserved diagnostic identifiers cannot be replaced. Local tools have no automatic fallback. See the [optional Apple example](../plugins/reinsly-apple/references/boundaries.md#optional-peekaboo-observation).

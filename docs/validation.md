@@ -101,6 +101,22 @@ Independent review also needs a `review` object with opaque `author`, `reviewer`
 
 A trusted project caller may pass `verify(phase, scope_id, candidate, check_id, envelope_digest)` to `validation.project_report`. Require an exact match against independent local records before returning True. The digest is `state.digest(record)` over that phase’s entire envelope. Verify role identity, permissions, freshness, provenance, required model evidence and findings for `independent_review`, explicit authorization for `direction`, and original pre-edit identity and timing for `timing` when postflight links a nonempty preflight. An empty preflight row requires no review. Its original snapshot must match the independently supplied base or receive a separate `timing` verification from the project. Dirty candidates use `HEAD_OID+DELTA_SHA256` and require `delta` verification against the actual frozen working snapshot. When supplied, the verifier also evaluates every declared check and can veto even advisory results. Without it, ordinary check IDs carry supplied structural evidence only. The shell command cannot attest external facts. Keep project validators effective even when shared evidence passes.
 
+### Delivery approval
+
+The CLI, `project_report` and `review_for_delivery` report quality only. An `approval` value of `unchecked` means no human decision was verified. A trusted Python runner can call `validation.delivery_report` before each phase completes.
+
+```python
+report = delivery_report(config, candidate, evidence, phase=phase, scope_id=scope_id,
+                         base=base, risk=risk, verify=verify_check,
+                         trusted_policy=prior_policy_digest, verify_approval=verify_decision)
+```
+
+Pin the expected policy digest and gate implementation independently before edits. Never derive that pin from the proposed change. Run against a frozen workspace, recheck the exact candidate before acting and preserve all project-specific vetoes. Supply the usual evidence, session and cleanup options. When quality governance is off, use the existing v1 evidence contract where required.
+
+The runner checks quality first. A blocking issue skips the approval callback. For `manual` or `biometric`, the callback receives keyword arguments `root, mode, phase, scope_id, base, candidate, risk, policy_digest`. Return literal `True` only after independently verifying the protected identity, exact decision, freshness and binding to that project, phase and frozen candidate. Reject revoked, ambiguous or replayed decisions. Never trust flags, repository commands or agent-written files. Missing verification, errors and policy drift block the phase. Rechecking quality after verification can still block the phase. With approval off, no callback runs.
+
+Honor `BLOCKED` and any stricter local rules. Even a passing report grants no authority to commit, push, open a PR or release.
+
 ### Independent review before shipping
 
 Keep one dispatch owner. A local shipping workflow may delegate the review step to [prepare-delivery](../plugins/reinsly/skills/prepare-delivery/SKILL.md) while retaining its role, thresholds, authority checks and private records. If the project already dispatched the review, pass its result through the local verifier. Ordinary validation, hooks and configuration never launch agents.
