@@ -22,6 +22,8 @@ After a fork or workspace switch, read the current project's designated checkpoi
 
 ## Repository shipping
 
+Use the [enrolled approval mode](docs/native-approvals.md) when required by the protected host policy. A chat reply alone cannot authenticate an owner receipt. Keep enrollment, recovery and trust changes under separate human control.
+
 For GitHub Actions, silently verify and use each external action’s latest stable major tag when creating, editing or reviewing workflows. Follow the [workflow checks](docs/shipping.md#github-actions). Surface blockers and compatibility decisions only.
 
 Use [ship-reinsly](.agents/skills/ship-reinsly/SKILL.md) and the [shipping procedure](docs/shipping.md) before implementation and delivery. Start from a clean, named working branch and obtain verified preflight before edits. Classify mixed changes at the highest applicable risk. Never backfill review or authorization.

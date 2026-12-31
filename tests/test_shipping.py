@@ -78,6 +78,118 @@ class Shipping(Sandbox):
         (self.repo / "README.md").write_text("# Example\n")
         self.git("add", "README.md")
 
+    def test_native_branch_creation(self):
+        # Use the real prepared-transaction hook in a disposable repository.
+        # Only the enrollment probe is synthetic. No system profile is installed.
+        shutil.copytree(ROOT / ".githooks", self.repo / ".githooks")
+        scripts = self.repo / "scripts"
+        scripts.mkdir()
+        (scripts / "shipping.py").write_text(
+            "import sys\n"
+            f"sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
+            "import shipping\n"
+            "shipping.ROOT = shipping.Path.cwd().resolve()\n"
+            "shipping.approvals.enrolled = lambda root: True\n"
+            "shipping.main()\n")
+        self.git("config", "core.hooksPath", ".githooks")
+        self.git("switch", "-q", "-c", "feat/fresh", "origin/main")
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+        other = self.git("commit-tree", "HEAD^{tree}", "-p", self.base, "-m", self.subject)
+        existing = "refs/heads/feat/existing"
+        self.git("-c", "core.hooksPath=/dev/null", "update-ref", existing, other)
+        reset = subprocess.run(["git", "update-ref", existing, gate.MAIN], cwd=self.repo,
+                               capture_output=True)
+        self.assertNotEqual(reset.returncode, 0)
+        self.assertEqual(self.git("rev-parse", existing), other)
+        for branch, oid in (("main", self.base), ("feat/other", other)):
+            result = subprocess.run(["git", "branch", branch, oid], cwd=self.repo, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.git("branch", "--show-current"), "feat/fresh")
+
+    def test_native_trial(self):
+        # No real service, network, keys or user prompts. Test the adapter and
+        # the actual staged tree, commit object and Git hook inputs together.
+        api = gate.approvals
+        self.git("remote", "set-url", "origin", api.ORIGIN)
+        decisions, consumed = {}, set()
+
+        def companion(root, operation, fields):
+            phase = fields["phase"]
+            if operation == "confirm" and phase not in decisions:
+                decisions[phase] = (fields, int(time.time()))
+            if phase not in decisions or decisions[phase][0] != fields:
+                raise ValueError("unverified")
+            if operation.startswith("consume-"):
+                if operation in consumed:
+                    raise ValueError("replay")
+                consumed.add(operation)
+            return decisions[phase][1], gate.digest(fields)
+
+        with patch.object(api, "enrolled", return_value=True), patch.object(api, "invoke", companion):
+            with self.assertRaisesRegex(ValueError, "unverified"):
+                self.check("preflight", **self.scope)
+            self.check("preflight", confirm=True, **self.scope)
+            self.check("preflight", **self.scope)
+            (self.repo / "README.md").write_text("# Example\n")
+            self.git("add", "README.md")
+            with patch.object(gate, "run_suite"):
+                self.check("test")
+            args = dict(self.final, through="push", expected_old="0" * 64)
+            with self.assertRaisesRegex(ValueError, "Awaiting independent review"):
+                self.check("postflight", **args)
+            post, = [gate.read_proof(p) for p in self.folder.glob("*.request.json")
+                     if gate.read_proof(p)["phase"] == "postflight"]
+            review = self.folder / "trial-postflight.md"
+            report = (f"PASS {post['tree']}\nReinsly-Review: {gate.digest(post)} "
+                      "primary second fixture\n")
+            review.write_text(report)
+            self.check("postflight", confirm=True, **args)
+            for field in ("request", "report", "origin", "checks", "scope", "phase", "tree"):
+                forged = dict(post, delivery=dict(post["delivery"], **{field: decisions["postflight"][0][field]}))
+                with self.assertRaisesRegex(ValueError, "delivery fields"):
+                    api.verify(self.repo, self.folder, forged)
+            review.write_text(report + "drift")
+            with self.assertRaisesRegex(ValueError, "unverified"):
+                self.check("postflight", **args)
+            review.write_text(report)
+            date = post["delivery"]["timestamp"] + " +0000"
+            with patch.dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date):
+                oid = self.git("commit-tree", post["tree"], "-p", self.base, "-m", self.subject)
+            self.assertEqual(oid, post["delivery"]["head"])
+            ref = "refs/heads/feat/example"
+            update = [f"{self.base} {oid} {ref}"]
+            with patch.dict(os.environ, REINSLY_DELIVERY_REQUEST="d" * 64):
+                with self.assertRaisesRegex(ValueError, "Delivery request changed"):
+                    gate.pending_update(self.repo, update)
+                with self.assertRaisesRegex(ValueError, "Delivery request changed"):
+                    self.check("postflight", expected_request="d" * 64, **args)
+                with self.assertRaisesRegex(ValueError, "Delivery request changed"):
+                    self.check("commit-msg", file=self.repo / "README.md")
+            self.assertFalse(consumed)
+            os.environ["REINSLY_DELIVERY_REQUEST"] = gate.digest(post)
+            gate.pending_update(self.repo, update)
+            with self.assertRaisesRegex(ValueError, "replay"):
+                gate.pending_update(self.repo, update)
+            self.git("update-ref", ref, oid, self.base)
+            self.check("push")
+            def send(old):
+                with patch.object(gate, "protocol_lines", return_value=[f"{ref} {oid} {ref} {old}"]):
+                    self.check("pre-push", remote="origin", url=api.ORIGIN)
+            with patch.dict(os.environ, REINSLY_DELIVERY_REQUEST="d" * 64):
+                with self.assertRaisesRegex(ValueError, "Delivery request changed"):
+                    send("0" * 64)
+            self.assertEqual(consumed, {"consume-commit"})
+            with self.assertRaisesRegex(ValueError, "remote revision"):
+                send(self.base)
+            send("0" * 64)
+            with self.assertRaisesRegex(ValueError, "replay"):
+                send("0" * 64)
+            self.assertEqual(consumed, {"consume-commit", "consume-push"})
+            self.assertEqual(len(decisions), 2)
+            with patch.object(api, "invoke", side_effect=OSError("unavailable")):
+                with self.assertRaises(OSError):
+                    self.check("push")
+
     def test_trial(self):
         self.stage()
         with patch.object(gate, "run_suite", side_effect=ValueError("failed")):
