@@ -1,7 +1,9 @@
 """Isolated interpreter entry point. Ignore malformed and oversized events."""
 import sys
 
-ROUTE_MARKERS = (b"xcodebuild ", b".log", b'"git status"', b'"git diff --stat"')
+ROUTE_MARKERS = (b"xcodebuild ", b".log", b'"git status"', b'"git diff --stat"',
+                 b"commit", b"push", b"branch", b"update-ref", b"-i",
+                 b'"git status -', b'"git log --oneline"')
 
 
 def route_candidate(data):
@@ -15,7 +17,7 @@ def needs_dispatch_check(data):
     # reset suppression even when they produce no output.
     if b"\\" in data or b"\0" in data or b"SessionStart" in data or b"mcp__" in data:
         return True
-    if b"PreToolUse" in data and route_candidate(data):
+    if b"PreToolUse" in data and (route_candidate(data) or b"spawn_agent" in data or b'"Agent"' in data):
         return True
     if b"PostToolUse" in data:
         # Only a unique, unambiguous zero can rule out a Bash 127 here.
@@ -100,7 +102,7 @@ def main():
     if not isinstance(event, dict):
         return
     kind = event.get("hook_event_name")
-    if kind == "PreToolUse":
+    if kind == "PreToolUse" and event.get("tool_name") == "Bash":
         command = (event.get("tool_input") or {}).get("command", "")
         if not isinstance(command, str):
             return
@@ -115,7 +117,7 @@ def main():
             return
         if not any(key in result for key in ("isError", "code", "structuredContent", "exit_code")):
             return
-    elif kind != "SessionStart":
+    elif kind not in ("SessionStart", "PreToolUse"):
         return
     session = event.get("session_id")
     if not isinstance(session, str) or not session:
@@ -147,6 +149,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, AttributeError, TypeError, KeyError, RecursionError):
+    except (ValueError, OSError, AttributeError, TypeError, KeyError, RecursionError, RuntimeError):
         # Optional guidance must not expose raw event details.
         pass

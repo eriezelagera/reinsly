@@ -14,7 +14,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "^Bash$",
+        "matcher": "^(Bash|Agent|spawn_agent|mcp__github_mcp_server__(create|update)_pull_request|mcp__codex_apps__github_(create|update)_pull_request)$",
         "hooks": [
           {
             "type": "command",

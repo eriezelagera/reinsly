@@ -25,6 +25,25 @@ the route is selected. It does not prove delivery or detect other hook owners.
 An unassigned route may still be handled locally. Install a compatible reader
 before editing the project and restore compatible settings before rollback.
 
+### Session and guard options
+
+In schema 2 the project may enable `hooks.session.presence`, `freshness` and
+`slice` independently. They default to false. Presence checks configured RTK,
+MDQ and Serena command names on PATH without running them. The freshness cue
+reports observation time only. Verify identity and original start privately.
+The slice reminder runs at startup or fork, without inspecting prompts.
+
+```toml
+schema_version = 2
+hooks.session = { presence = true, freshness = true, slice = true }
+hooks.protected_branches = ["main"]
+hooks.guards = { branches = "warn", tracked_edits = "warn", pr_titles = "warn", subagents = "off" }
+```
+
+Each guard supports `off` (default), `warn` once and `block` on every match.
+Use explicit branch names. Keep authoritative repository protections in place.
+See [coverage and limitations](validation.md#hook-boundaries).
+
 ## Schema 1 example
 
 ```toml

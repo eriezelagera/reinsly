@@ -66,3 +66,53 @@ class SharedHooks(Sandbox):
                                  (3, "")]:
             with self.subTest(setting=setting), self.assertRaises(ConfigError):
                 self.configure(setting, version)
+
+    def test_session_is_passive_and_provider_keeps_continuity(self):
+        self.configure('continuity.owner="provider"\ntools.shell={mode="preferred",provider="rtk"}\n'
+                       'hooks.session={presence=true,freshness=true,slice=true}')
+        start = self.event("SessionStart", source="startup")["hookSpecificOutput"]["additionalContext"]
+        for value in ("rtk", "UTC", "slice"):
+            self.assertIn(value, start)
+        self.assertNotIn("fixture", start)
+        self.assertFalse(self.event("SessionStart", source="startup"))
+        resume = self.event("SessionStart", source="resume")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("original", resume)
+        self.assertNotIn("checkpoint", resume)
+        self.assertFalse(self.event("SessionStart", source="clear"))
+
+    def test_guard_modes_and_near_misses(self):
+        self.configure('hooks.guards={branches="block",subagents="block",pr_titles="warn"}\n'
+                       'hooks.protected_branches=["main"]')
+        (self.root / ".git/HEAD").write_text("ref: refs/heads/main\n")
+        for cmd in ("git commit -m update", "rtk git push origin HEAD:main",
+                    "git push origin --delete main", "git branch -D main"):
+            for _ in range(2):
+                self.assertEqual(self.shell(cmd)["permissionDecision"], "deny")
+        for cmd in ("echo git commit", "git push origin main:topic", "git push origin mainline",
+                    "git push --dry-run origin main", "git commit --dry-run"):
+            self.assertFalse(self.shell(cmd))
+        self.assertFalse(self.event(tool="spawn_agent", permission_mode="default"))
+        self.assertEqual(self.event(tool="Agent", permission_mode="bypassPermissions")
+                         ["hookSpecificOutput"]["permissionDecision"], "deny")
+        pr = "mcp__github_mcp_server__update_pull_request"
+        self.assertFalse(self.event(tool=pr, tool_input={"body": "update"}))
+        self.assertFalse(self.event(tool=pr, tool_input={"title": "feat: add support"}))
+        self.assertIn("additionalContext", self.event(tool=pr, tool_input={"title": "bad"})
+                      ["hookSpecificOutput"])
+        self.assertFalse(self.event(tool=pr, tool_input={"title": "bad"}))
+
+    def test_extra_shell_forms_do_not_change_schema_one(self):
+        self.configure("", 1)
+        self.assertFalse(self.shell("git status -sb"))
+        self.configure("hooks.routing.shell=true")
+        self.assertIn("RTK", self.shell("git status -sb")["additionalContext"])
+        self.configure('hooks.routing.shell=true\ntools.shell.fallback=["git"]')
+        self.assertFalse(self.shell("git status -sb"))
+
+    def test_tracked_inline_edits_only(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        (self.root / "unit.py").touch()
+        subprocess.run(["git", "add", "unit.py"], cwd=self.root, check=True)
+        self.configure('hooks.guards.tracked_edits="block"')
+        self.assertFalse(self.shell("sed -i s/a/b/ untracked.py"))
+        self.assertEqual(self.shell("sed -i '' s/a/b/ unit.py")["permissionDecision"], "deny")

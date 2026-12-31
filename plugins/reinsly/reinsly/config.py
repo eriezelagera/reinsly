@@ -16,8 +16,13 @@ RESOURCE_CLASSES = PROTECTED | {
 # Schema 2 makes each shared route a separate project decision.
 ROUTES = ("shell", "markdown", "semantic", "logs", "apple")
 HOOK_DEFAULTS = {f"hooks.routing.{name}": False for name in ROUTES}
-PARENTS = {key: "pre_tool_use" for key in HOOK_DEFAULTS}
+HOOK_DEFAULTS.update({f"hooks.session.{name}": False for name in ("presence", "freshness", "slice")})
+GUARDS = {f"hooks.guards.{name}": "off" for name in ("branches", "tracked_edits", "pr_titles", "subagents")}
+HOOK_DEFAULTS.update(GUARDS)
+PARENTS = {key: "session_start" if key.startswith("hooks.session.") else "pre_tool_use"
+           for key in HOOK_DEFAULTS}
 ENUMS = {
+    **{key: ("off", "warn", "block") for key in GUARDS},
     "cleanup.mode": ("off", "advisory", "required"),
     "governance.mode": ("off", "advisory", "required"),
     "communication.verbosity": ("concise", "standard", "detailed"),
@@ -27,7 +32,7 @@ ENUMS = {
     **{f"tools.{c}.mode": MODES for c in CAPS},
 }
 FLAGS = {f"hooks.{h}" for h in HOOKS} | {"communication.prefer_tables", "communication.summary", "session.auto_title"}
-FLAGS.update(HOOK_DEFAULTS)
+FLAGS.update(HOOK_DEFAULTS.keys() - GUARDS.keys())
 PROVIDERS = {f"tools.{c}.provider" for c in CAPS}
 ARRAYS = {f"tools.{c}.fallback" for c in CAPS} | {
     "cleanup.retain", "cleanup.manual",
@@ -36,7 +41,7 @@ PHASES = ("preflight", "postflight")
 INTERNAL_CHECKS = frozenset({"delta", "timing"})
 KEYS = FLAGS | PROVIDERS | ARRAYS | set(ENUMS) | {
     "session.limit_hours", "size.reference", "size.include", "size.exclude", "naming.suffix",
-    "continuity.checkpoint_dir"}
+    "continuity.checkpoint_dir", "hooks.protected_branches"}
 LOCAL_FIELDS = {"mode", "provider", "operations", "optional_operations"}
 
 
@@ -72,6 +77,11 @@ def check(key, value, source):
             raise ConfigError("Only the project may set " + key)
     if key in ("session.limit_hours", "size.reference"):
         valid = type(value) is int and 0 < value <= (2**63 - 1) // 3600
+    elif key == "hooks.protected_branches":
+        valid = (isinstance(value, list) and 0 < len(value) <= 32
+                 and all(bounded_text(b) and re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_/-]*", b)
+                         and not b.endswith("/") and "//" not in b for b in value)
+                 and len(value) == len(set(value)))
     elif key == "naming.suffix":
         valid = bounded_text(value) and bool(value.replace("\u200d", ""))
     elif key == "continuity.checkpoint_dir":
@@ -150,7 +160,7 @@ class EffectiveConfig:
     def policy_digest(self):
         from .state import digest
         return digest({k: self.get(k) for k in self.history
-                       if (self.version == 2 and k.startswith("hooks.")) or
+                       if (self.version == 2 and (k.startswith("hooks.") or k == "naming.suffix")) or
                        k == "continuity.checkpoint_dir" or k.startswith(
                            ("governance.", "enforcement.", "policy.", "tools.", "cleanup."))})
 
@@ -180,10 +190,13 @@ def resolve_project(files, personal=None) -> EffectiveConfig:
     for source, data in layers(files, result.personal):
         result.sources.append(source)
         for key, value in leaves(data):
-            if key in HOOK_DEFAULTS and (result.version != 2 or source != "project"):
+            if ((key in HOOK_DEFAULTS or key == "hooks.protected_branches")
+                    and (result.version != 2 or source != "project")):
                 raise ConfigError(f"{key} requires a schema 2 project setting")
             check(key, value, source)
             result.history.setdefault(key, []).append({"source": source, "value": value})
+    if result.get("hooks.guards.branches", "off") != "off" and not result.get("hooks.protected_branches"):
+        raise ConfigError("Select hooks.protected_branches before enabling the branch guard")
     if result.get("hooks.stop"):
         raise ConfigError("Stop continuation is unsupported in schema v1")
     levels = result.get("governance.levels", [])

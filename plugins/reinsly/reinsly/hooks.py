@@ -32,7 +32,8 @@ def pre(event, policy, scope):
     if event.get("tool_name") != "Bash":
         return
     command = event.get("tool_input", {}).get("command", "")
-    if command in ("git status", "git diff --stat"):
+    if (command in ("git status", "git diff --stat")
+            or policy.version == 2 and command in ("git status -sb", "git status --short", "git log --oneline")):
         return route(policy, "shell", "rtk", "Use RTK for this Git check.", fallback="git")
     if re.fullmatch(r"xcodebuild (?:build|test|archive)", command):
         if (policy.get("tools.apple_build.mode") == "required"
@@ -117,6 +118,9 @@ def handle(event, policy, state):
         if source in ("startup", "resume", "fork", "compact") and policy.get("session.auto_title"):
             notes.append('Task titles enabled. On a new or changed primary task, run the bundled '
                          'reinsly session-title "Short task summary" once. Omit private details and skip side questions.')
+        if policy.version == 2 and source in ("startup", "fork", "resume", "compact"):
+            from .guards import session_notes
+            notes.extend(session_notes(policy, source, now))
         if notes and not update_state(state, {"issued": [source]}, now, claim=True):
             notes.clear()
         if owner in ("auto", "reinsly") and source in ("startup", "resume", "compact"):
@@ -128,6 +132,17 @@ def handle(event, policy, state):
             return {"hookSpecificOutput": {"hookEventName": kind, "additionalContext": " ".join(notes)}}
         return
     if kind == "PreToolUse":
+        if policy.version == 2:
+            from .guards import violation
+            finding = violation(policy, event)
+            if finding:
+                guard, message = finding
+                if policy.get("hooks.guards." + guard) == "block":
+                    return {"hookSpecificOutput": {"hookEventName": kind, "permissionDecision": "deny",
+                                                   "permissionDecisionReason": message}}
+                if update_state(state, {"issued": ["guard-" + guard]}, now, claim=True):
+                    return {"hookSpecificOutput": {"hookEventName": kind, "additionalContext": message}}
+                return
         advice = pre(event, policy, state)
         if not advice:
             return
@@ -208,6 +223,7 @@ def dispatch_resolved(event, config):
         # state and creating a directory and lock for an otherwise idle session.
         if (config.get("enforcement.tool_routing") == "guide"
                 and not config.get("session.auto_title") and not config.get("policy.required_capabilities")
+                and not any(config.get("hooks.session." + k) for k in ("presence", "freshness", "slice"))
                 and not cache_directory(cache_base()).exists()):
             return
     return handle(event, config, session_scope(root, session, config))

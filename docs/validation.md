@@ -148,6 +148,16 @@ The fixture has no submission path. Check `ready()` before reservation. For the 
 
 ## Hook boundaries
 
+Schema 2 optional guards cover literal Git commits on a protected symbolic
+HEAD, explicit push destinations, selected branch delete/force and update-ref
+forms, simple tracked `sed -i` targets, agent calls under `bypassPermissions`
+and supported GitHub create/update PR title fields. Body-only edits pass through.
+Title checks use Core naming and the optional suffix. Complex shell syntax,
+aliases, implicit push targets, linked worktrees and alternate tool shapes
+are outside this protection. A warning can be suppressed, a matched block
+is returned on every invocation. Preserve independent local enforcement.
+No handler launches agents, executes user input or grants permission.
+
 An [opted-in deadline](configuration.md#session-deadline) may produce one handoff cue at startup, resume or compaction. Provider and none suppress it. No background timer or forced termination runs.
 
 Core registers three synchronous events. Handler input is capped at 128 KiB, timeout at one second. Events outside supported shapes are ignored. Review the exact installed commands and trust status in the host. Do not bypass trust. Hook delivery can vary by host. No Stop, permission, prompt, telemetry or compaction handler is registered.
