@@ -1,0 +1,35 @@
+name: Bug report
+description: Show how to reproduce unexpected behavior.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. [Report possible vulnerabilities privately](https://github.com/eriezelagera/reinsly/security/advisories/new).
+        Use synthetic examples. Omit secrets, personal data, private paths and session logs.
+  - type: input
+    id: environment
+    attributes:
+      label: Component and versions
+      description: Include the plugin or tool, revision, OS and relevant Codex or Python versions.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from a minimal example. Include any relevant configuration.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened?
+      description: Distinguish a local fixture run from a session with an installed plugin.
+    validations:
+      required: true
