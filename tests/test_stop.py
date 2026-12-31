@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 
-from common import CORE, Sandbox
+from common import CORE, Sandbox, hook_git
 
 
 class Stop(Sandbox):
@@ -18,7 +18,7 @@ class Stop(Sandbox):
         self.config.write_text(self.settings)
 
     def git(self, *args):
-        subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+        hook_git(self.root, *args)
 
     def stop(self, active=False):
         payload = dict(hook_event_name="Stop", cwd=str(self.root), session_id="test",

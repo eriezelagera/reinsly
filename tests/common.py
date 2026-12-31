@@ -1,3 +1,5 @@
+import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -9,6 +11,21 @@ CORE = ROOT / "plugins/reinsly"
 APPLE = ROOT / "plugins/reinsly-apple"
 BIN = CORE / "bin/reinsly"
 sys.path.insert(0, str(CORE))
+
+
+def hook_git(root, *args):
+    """Initialize fixtures with the hooks' system Git outside their latency budget."""
+    binary = shutil.which("git", path=os.defpath)
+    if not binary or not os.path.isabs(binary):
+        raise RuntimeError("Hook tests require Git on the system search path")
+    env = dict(PATH=os.defpath, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
+    result = subprocess.run([binary, "-c", "core.hooksPath=" + os.devnull, *args],
+                            cwd=root, env=env, stdin=subprocess.DEVNULL,
+                            capture_output=True, timeout=10)
+    if result.returncode:
+        detail = result.stderr[:400].decode(errors="replace")
+        raise RuntimeError(f"Fixture git {args[0]} failed ({result.returncode}): {detail}")
 
 
 def nested_fixture(root, path, fmt):

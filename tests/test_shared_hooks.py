@@ -1,9 +1,11 @@
 """Synthetic project baselines and opt-in migration through the real launcher."""
 import json
+import os
 import subprocess
 import sys
+from unittest.mock import patch
 
-from common import CORE, Sandbox
+from common import CORE, Sandbox, hook_git
 from reinsly.config import ConfigError, resolve
 from reinsly.explain import explain
 
@@ -136,9 +138,11 @@ class SharedHooks(Sandbox):
         self.assertFalse(self.shell("git status -sb"))
 
     def test_tracked_inline_edits_only(self):
-        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
-        (self.root / "unit.py").touch()
-        subprocess.run(["git", "add", "unit.py"], cwd=self.root, check=True)
+        # Fixture setup must work even when the runner's PATH has no usable Git.
+        with patch.dict(os.environ, PATH=str(self.root / "empty-bin")):
+            hook_git(self.root, "init", "-q")
+            (self.root / "unit.py").touch()
+            hook_git(self.root, "add", "unit.py")
         self.configure('hooks.guards.tracked_edits="block"')
         self.assertFalse(self.shell("sed -i s/a/b/ untracked.py"))
         self.assertEqual(self.shell("sed -i '' s/a/b/ unit.py")["permissionDecision"], "deny")
