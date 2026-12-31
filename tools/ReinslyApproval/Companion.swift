@@ -46,7 +46,9 @@ private func ask(_ title: String, _ detail: String, _ button: String) throws {
     app.setActivationPolicy(.accessory)
     let alert = NSAlert()
     alert.messageText = title
-    alert.informativeText = "Check the original evidence independently, including reviewer identity, isolation and freshness. Confirm all checks passed with no outstanding findings. No PR, merge or publication."
+    alert.informativeText = title.hasPrefix("Enroll")
+        ? "Check this information with the independent administrator. This does not authorize delivery."
+        : "Check the original evidence independently, including reviewer identity, isolation and freshness. Confirm all checks passed with no outstanding findings. No PR, merge or publication."
     let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 590, height: 310))
     scroll.hasVerticalScroller = true
     let text = NSTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
@@ -81,6 +83,7 @@ private func validateBuild(_ config: Fields) throws {
     guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
           SecCodeCheckValidity(code, [], nil) == errSecSuccess,
           SecCodeCopyStaticCode(code, [], &disk) == errSecSuccess, let disk,
+          SecStaticCodeCheckValidity(disk, SecCSFlags(rawValue: kSecCSStrictValidate), nil) == errSecSuccess,
           SecCodeCopySigningInformation(disk, SecCSFlags(rawValue: kSecCSSigningInformation), &details) == errSecSuccess,
           let info = details as? [CFString: Any],
           let flags = info[kSecCodeInfoFlags] as? UInt32,
@@ -93,17 +96,28 @@ private func validateBuild(_ config: Fields) throws {
                 identifier == config["identifier"] &&
                 entitlements["com.apple.application-identifier"] as? String == team + "." + identifier)
     let allowed: Set<String> = ["com.apple.application-identifier", "com.apple.developer.team-identifier"]
-    try require(Set(entitlements.keys).isSubset(of: allowed))
+    try require(Set(entitlements.keys) == allowed &&
+                entitlements["com.apple.developer.team-identifier"] as? String == team)
 }
 
 private func profile(_ checkout: String) throws -> Fields {
-    let binary = directory + "/ReinslyApproval"
-    let file = directory + "/" + hash(Data(checkout.utf8))
-    try require(Bundle.main.executableURL?.resolvingSymlinksInPath().path == binary)
-    for path in ["/Library", directory, binary, file] {
+    let app = directory + "/ReinslyApproval.app"
+    let contents = app + "/Contents"
+    let binary = contents + "/MacOS/ReinslyApproval"
+    let files = ["binary": binary, "info": contents + "/Info.plist",
+                 "provision": contents + "/embedded.provisionprofile",
+                 "resources": contents + "/_CodeSignature/CodeResources"]
+    try checkRegistry(directory)
+    let container = directory + "/" + hash(Data(checkout.utf8))
+    let file = container + "/v1.json"
+    try require(Bundle.main.executableURL?.resolvingSymlinksInPath().path == binary &&
+                Bundle.main.bundleURL.resolvingSymlinksInPath().path == app)
+    let folders = ["/Library", directory, container, app, contents, contents + "/MacOS", contents + "/_CodeSignature"]
+    for path in folders + [file] + Array(files.values) {
         let attributes = try FileManager.default.attributesOfItem(atPath: path)
-        let expected: FileAttributeType = path == file || path == binary ? .typeRegular : .typeDirectory
+        let expected: FileAttributeType = folders.contains(path) ? .typeDirectory : .typeRegular
         try require(attributes[.type] as? FileAttributeType == expected &&
+                    (expected == .typeDirectory || attributes[.referenceCount] as? Int == 1) &&
                     attributes[.ownerAccountID] as? Int == 0 &&
                     (attributes[.posixPermissions] as? Int ?? 511) & 0o022 == 0 &&
                     access(path, W_OK) != 0)
@@ -111,9 +125,13 @@ private func profile(_ checkout: String) throws -> Fields {
     let data = try Data(contentsOf: URL(fileURLWithPath: file))
     let config = try JSONDecoder().decode(Fields.self, from: data)
     try validateBuild(config)
-    let executable = try Data(contentsOf: URL(fileURLWithPath: binary))
+    for (name, path) in files {
+        let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+        try require(!bytes.isEmpty && config[name] == hash(bytes))
+    }
     try require(config["checkout"] == checkout && config["uid"] == String(getuid()) &&
-                config["binary"] == hash(executable) && hexID(config["epoch"]) &&
+                Bundle.main.bundleIdentifier == config["identifier"] && hexID(config["epoch"]) &&
+                (Int(config["expires"] ?? "") ?? 0) > Int(Date().timeIntervalSince1970) &&
                 config["exclusive"] == "verified")
     return config
 }
@@ -135,23 +153,33 @@ struct Companion {
         let fields = try JSONDecoder().decode(Fields.self, from: data)
         guard let checkout = fields["checkout"] else { throw GateError.blocked }
         let config = try profile(checkout)
+        let binding = try enrollmentBinding(config)
         let vault = Vault(epoch: config["epoch"]!)
         let context = LAContext()
         defer { context.invalidate() }
         if operation == "enroll" {
-            try require(config["key"] == "pending" && SecureEnclave.isAvailable)
+            try require(config["key"] == "pending" && fields == ["checkout": checkout, "binding": binding]
+                        && SecureEnclave.isAvailable)
             let domain = try biometrics(context)
-            try ask("Enroll an exclusive Touch ID account?", checkout + "\n" + vault.epoch +
+            try ask("Enroll an exclusive Touch ID account?", checkout + "\nProfile " + binding +
                     "\nOnly proceed if every enrolled finger is yours.", "Enroll")
-            guard let acl = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-                                                             [.privateKeyUsage, .biometryCurrentSet], nil)
-            else { throw GateError.blocked }
-            let key = try SigningKey(accessControl: acl, authenticationContext: context)
-            context.localizedReason = "Enroll Reinsly approval key for this device"
-            _ = try key.signature(for: Data(vault.epoch.utf8))
-            try vault.insert("domain", domain)
-            try vault.insert("key", key.dataRepresentation)
-            print(hash(key.publicKey.rawRepresentation))
+            let fingerprint = try enrollOnce(binding: binding, reserve: { try vault.insert("enrollment", $0) }) {
+                guard let acl = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+                                                                [.privateKeyUsage, .biometryCurrentSet], nil)
+                else { throw GateError.blocked }
+                let key = try SigningKey(accessControl: acl, authenticationContext: context)
+                context.localizedReason = "Enroll Reinsly approval key for this device"
+                _ = try key.signature(for: Data(binding.utf8))
+                let after = try biometrics(LAContext())
+                try require(domain == after)
+                try vault.insert("domain", domain)
+                try vault.insert("key", key.dataRepresentation)
+                return hash(key.publicKey.rawRepresentation)
+            }
+            try ask("Enrollment fingerprint", "Profile " + binding + "\nPublic key " + fingerprint +
+                    "\nCompare both values directly with your administrator.", "Confirm")
+            try vault.insert("confirmed", Data(fingerprint.utf8))
+            print(binding, fingerprint)
             return
         }
         try require(hexID(config["key"]))
@@ -212,6 +240,8 @@ struct Companion {
         do {
             let state = try biometrics(context)
             guard try vault.get("revoked") == nil, try vault.get("domain") == state,
+                  try vault.get("enrollment") == Data(enrollmentBinding(config).utf8),
+                  try vault.get("confirmed") == Data((config["key"] ?? "").utf8),
                   let wrapped = try vault.get("key") else { throw GateError.blocked }
             let key = try SigningKey(dataRepresentation: wrapped, authenticationContext: context)
             try require(hash(key.publicKey.rawRepresentation) == config["key"])

@@ -2,6 +2,12 @@
 
 This optional macOS companion applies only to the Reinsly checkout an administrator enrolls. Neither plugin installs it. A fresh checkout uses the [private operator procedure](shipping.md#private-operator-records). Keep that procedure for this migration. The companion requires separate installation and hardware acceptance before use.
 
+## Defaults and repository settings
+
+For consumer projects, [project governance](configuration.md#project-checks) defaults to `off`. Only the repository can opt in by setting `[governance]` mode in `.reinsly/config.toml`. Use `advisory` for warnings or `required` with the project's risk and evidence rules. Reinsly itself explicitly requires shipping review. Its local gate rejects attempts to turn that requirement off.
+
+Touch ID is a separate, optional way to authenticate those reviews. It defaults to off and requires the protected record for that specific Reinsly checkout. Neither a tracked setting nor installing a plugin can enroll a checkout or disable an existing enrollment.
+
 ## What the owner sees
 
 The agent summarizes the candidate and evidence in chat. The owner checks the original records and reviews a native window showing the exact action, checkout, origin, branch, base, policy, checks and evidence identifiers. Review the entire window, including the prospective commit and old branch revision for a push. Cancel if anything differs. Touch ID signs the decision in the companion. A chat reply or a successful tool call cannot substitute for that signature.
@@ -33,20 +39,68 @@ Local hooks and scripts can be bypassed by someone able to replace Git, run unre
 
 ## Controlled rollout
 
-1. First run the legacy gate from an approved baseline. In a disposable checkout run `python3 -B -m unittest discover -s tests -p 'test_approvals.py'` and repeat for `test_shipping.py`. Compare legacy and simulated native decisions with the same scope and negative cases. These trials create no production key and cannot attest host readiness.
-2. Build the reviewed sources with Swift 6 on a macOS 15 or later host with Touch ID and Secure Enclave. Compile only `Decision.swift` and `Companion.swift` together. The tests directory is excluded. Have an independent administrator sign and validate the hardened binary. Do not let an authoring process install or sign it.
-3. For a separately authorized hardware trial, use an isolated checkout with no production write credentials. The administrator maintains the real directory `/Library/ReinslyApproval`, the executable `ReinslyApproval` and the profile named by the lowercase SHA-256 of the UTF-8 canonical checkout path. Require root ownership, no group or other writes, no links, no agent-writable ACLs and no agent access to privileged management. The profile is a JSON object of strings.
+Use the [enrollment utility](../tools/ReinslyApproval/enroll.py) from a verified copy of the reviewed commit. It uses [the shared bundle checks](../scripts/approval_bundle.py). Keep the tools and scripts directories together. Use an Apple silicon Mac running macOS 15 or later with Swift 6, Python 3.11+, Touch ID and Secure Enclave. No step runs as root through this utility. The administrator performs system installation separately.
 
-| Field | Administrator-verified value |
-|---|---|
-| checkout, uid | Canonical checkout path and decimal owner UID |
-| binary, team, identifier | Executable SHA-256, signing team and dedicated code identifier |
-| epoch | Fresh 32 random bytes encoded as 64 lowercase hex characters |
-| exclusive | Set to `verified` only after the separate ownership ceremony |
-| key | Initially `pending`, then the enrolled public key fingerprint |
+### 1. Check the sources offline
 
-4. Only during that ceremony, have the owner invoke the installed companion with the `enroll` argument and a JSON object on standard input containing just the checkout field. Confirm the path and epoch in the native window. Independently validate the returned public fingerprint and provision it as the key. Reject any unexpected prior enrollment. Never share the wrapped private key. A pending profile blocks shipping.
-5. On the isolated host verify the real UI, biometric denial, lockout, enrollment changes, stale key, replay, concurrent consumption, changed checkout, tampered build, restart, exact branch update and lost response behavior. Compare with the legacy gate from a separate trusted checkout. Check app identity isolation and attempts by a different build to read the ledger. Retain evidence privately. Require a separate owner decision before production enrollment with a fresh epoch.
+Run the legacy gate from an approved baseline for the migration. In a disposable checkout, run the following commands. The first three exercise the operator and simulated native paths, including a disposable ad hoc signature. The last command builds an unsigned or ad hoc app for inspection only. Never install that output. Use absolute, canonical output paths in a private directory outside the checkout. Each output directory must be new.
+
+```sh
+python3 -B -m unittest discover -s tests -p test_shipping.py
+python3 -B -m unittest discover -s tests -p test_approvals.py
+python3 -B -m unittest discover -s tests -p test_enrollment.py
+python3 -IB tools/ReinslyApproval/enroll.py build --identifier "$APP_ID" --out "$TRIAL_BUILD"
+```
+
+### 2. Administrator packages and verifies
+
+Use a protected environment outside the agent’s control. Verify the trusted commit independently, including the Python utility and Swift files. Use a dedicated Developer ID Application signing identity, its certificate SHA-1 selector, your team ID and an explicit reverse-DNS bundle ID. Obtain a matching macOS Developer ID provisioning profile with the application and team identifiers. Do not share private keys, certificates, provisioning files or Keychain data in chat.
+
+```sh
+python3 -IB tools/ReinslyApproval/enroll.py package \
+  --identifier "$APP_ID" --team "$TEAM_ID" --identity "$CERTIFICATE_SHA1" \
+  --profile "$PROVISIONING_PROFILE" --out "$PACKAGE"
+```
+
+The utility creates `ReinslyApproval.app` with [an embedded provisioning profile](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains), signs with the hardened runtime and a timestamp, then checks the Apple Developer ID requirement, entitlements, layout and profile. Signing requires network access for timestamping. Retain the private package and its `pins.json`. Do not distribute that directory. The decoded provisioning fields are consistency checks. macOS must authorize the entitlements on the real host.
+
+### 3. Administrator stages the trial
+
+Use an isolated, owner-controlled Git checkout without production credentials. Use its physical path for `CHECKOUT` and the numeric login UID of the owner for `OWNER_UID`. Separately verify the owner, device and exclusive biometric enrollment. The default trial must not touch a live checkout.
+
+Install just the verified app at `/Library/ReinslyApproval/ReinslyApproval.app` using protected administrator tooling. Stop for any existing installation or record until reconciled. The executable must remain at `Contents/MacOS/ReinslyApproval` inside this bundle. The utility launches it directly to preserve request and response streams. No symlinks, extra files, writable ACLs or shared access groups are allowed. Require real root-owned directories, no group or other writes, readable metadata and an executable accessible to the owner. For example use 0755 for directories and the executable and 0644 for signed resources. Check the installed signature again. Never recursively change permissions on an existing installation.
+
+```sh
+python3 -IB tools/ReinslyApproval/enroll.py prepare \
+  --checkout "$CHECKOUT" --uid "$OWNER_UID" --package "$PACKAGE" --out "$STATE"
+```
+
+Keep `STATE` private to the administrator. The utility verifies the installed app against the package and stages `pending.json` with a new epoch. Create the printed parent directory under `/Library/ReinslyApproval` with root ownership and no group or other writes. Its name is the SHA-256 of the physical checkout path. The earlier gate expects a regular file here and will stop on a directory. Install the pending copy as `v1.json` inside that directory. Use exclusive creation, root ownership, no links and read access only for the administrator and owner. Keep the directory present throughout enrollment, including replacement of the pending file. Keep the installation directory listable so the gate can identify obsolete filenames without reading unrelated private records. The pending profile blocks shipping. Give the owner the printed profile ID as `BINDING` over a trusted channel.
+
+An unversioned record from a standalone prototype can refer to an alternate spelling of any checkout. Its presence blocks the host until the administrator reconciles all such records. Under exclusive maintenance, identify the physical checkout for each record, retire the old keys and archive the obsolete files outside the installation. With shipping suspended, provision fresh protected directories and pending records at the canonical destinations before resuming. Never rename a legacy record into an active one. Leave ambiguous records blocked. Versioned enrollments for other users need no read access to each other's profiles.
+
+### 4. Owner enrolls in the login session
+
+From a verified copy of the same utility, run the following once in the owner's login session. Do not use sudo.
+
+```sh
+python3 -IB tools/ReinslyApproval/enroll.py enroll --checkout "$CHECKOUT" --binding "$BINDING"
+```
+
+Confirm the checkout and profile ID in the native window. Only proceed if all enrolled fingers are yours. Touch ID authorizes the Secure Enclave key. Compare the second native window’s profile ID and public fingerprint directly with the administrator before confirming. Check the successful terminal result against both values. A cancelled or interrupted attempt, missing result or mismatch must stop the ceremony. Never retry automatically. An epoch reserved before key creation cannot be reused, even if no fingerprint was returned.
+
+### 5. Administrator finalizes
+
+```sh
+python3 -IB tools/ReinslyApproval/enroll.py finalize \
+  --checkout "$CHECKOUT" --state "$STATE" --binding "$BINDING" --fingerprint "$FINGERPRINT"
+```
+
+Use the public fingerprint verified directly with the owner. This stages `active.json` once. Only the key field changes. Under exclusive administrative control, verify that the installed pending record still matches the protected original and the bundle still matches the package. Stop on drift. Stage the active copy with the same protected ownership and permissions in the same filesystem and atomically replace the pending record. Never remove the pending record first. The companion checks the enrolled binding and confirmed fingerprint against its private Keychain. A manually substituted fingerprint cannot authorize shipping.
+
+### 6. Verify on hardware
+
+Check `python3 -IB scripts/shipping.py approval-mode` in the trial checkout. Expect `native-required`. This alone does not prove enrollment. Follow the agent procedure with a synthetic candidate on a fresh branch. Compare results with a separate legacy checkout. Verify actual signing, denial, interruption, changed candidate, concurrent attempts, replay, restart and recovery. Test lockout and biometric changes only on a dedicated test account and device. Verify a different build cannot access the ledger. Test branch drift and ambiguous delivery only with isolated targets. Record any untested cases privately. Do not grant production credentials to finish a test. Production activation requires separate approval and a fresh epoch.
 
 ## Recovery
 

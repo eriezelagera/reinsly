@@ -70,6 +70,36 @@ func hexID(_ value: String?) -> Bool {
 
 typealias Fields = [String: String]
 
+// Check only entry types. Other users' records remain private.
+func checkRegistry(_ directory: String) throws {
+    let manager = FileManager.default
+    for name in try manager.contentsOfDirectory(atPath: directory) where hexID(name.lowercased()) {
+        let attributes = try manager.attributesOfItem(atPath: directory + "/" + name)
+        try require(attributes[.type] as? FileAttributeType == .typeDirectory)
+    }
+}
+
+// Only the public fingerprint changes between the two administrator records.
+func enrollmentBinding(_ config: Fields) throws -> String {
+    let keys = ["binary", "checkout", "epoch", "exclusive", "expires", "identifier",
+                "info", "provision", "resources", "team", "uid"]
+    try require(Set(config.keys) == Set(keys + ["key"]))
+    try require(config.values.allSatisfy {
+        (1...512).contains($0.utf8.count) && $0.utf8.allSatisfy { (32...126).contains($0) }
+    })
+    let fields = keys.map { "\($0)=\(config[$0]!)" }.joined(separator: "\n")
+    return hash(Data(("Reinsly enrollment v1\n" + fields).utf8))
+}
+
+// Reserve once per epoch, before creating any key. Never clear on interruption.
+func enrollOnce(binding: String, reserve: (Data) throws -> Void,
+                create: () throws -> String) throws -> String {
+    try reserve(Data(binding.utf8))
+    let fingerprint = try create()
+    try require(hexID(fingerprint))
+    return fingerprint
+}
+
 // Only the parsed fields rendered in the native view enter the signed message.
 // Sorted printable, single-line keys and values give one unambiguous representation.
 struct Intent {

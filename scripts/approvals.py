@@ -2,7 +2,6 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import subprocess
@@ -12,7 +11,7 @@ from reinsly.governance import read_proof, valid_review
 from reinsly.repository import git
 from reinsly.state import digest
 
-INSTALL = Path("/Library/ReinslyApproval")
+from approval_bundle import INSTALL, admin_path as protected, checkout_path, installed_binary, profile_path
 ORIGIN = "https://github.com/eriezelagera/reinsly.git"
 ACTIONS = ("preflight", "postflight", "commit", "push")
 
@@ -20,13 +19,6 @@ ACTIONS = ("preflight", "postflight", "commit", "push")
 def check(ok, reason):
     if not ok:
         raise ValueError(reason)
-
-
-def protected(path, directory=False):
-    info = path.lstat()
-    kind = stat.S_ISDIR if directory else stat.S_ISREG
-    check(kind(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022
-          and not os.access(path, os.W_OK), "Unprotected approval installation")
 
 
 def absent(root, ref):
@@ -44,15 +36,15 @@ def enrolled(root):
         return False
     # Enrollment belongs to the canonical checkout, independent of user settings,
     # local Git configuration, branch, remote and all files inside that checkout.
-    profile = INSTALL / hashlib.sha256(os.fsencode(root.resolve())).hexdigest()
     try:
         INSTALL.lstat()
     except FileNotFoundError:
         return False
     protected(INSTALL.parent, True)
     protected(INSTALL, True)
+    profile = profile_path(INSTALL, checkout_path(root))
     try:
-        profile.lstat()
+        profile.parent.lstat()
     except FileNotFoundError:
         return False
     protected(profile)
@@ -60,14 +52,14 @@ def enrolled(root):
 
 
 def invoke(root, operation, fields):
-    binary = INSTALL / "ReinslyApproval"
-    protected(binary)
-    path = INSTALL / hashlib.sha256(os.fsencode(root.resolve())).hexdigest()
+    checkout = checkout_path(root)
+    path = profile_path(INSTALL, checkout)
     protected(path)
     profile = read_proof(path)
-    check(profile["checkout"] == str(root.resolve()) and profile["uid"] == str(os.getuid())
-          and profile["binary"] == hashlib.sha256(binary.read_bytes()).hexdigest(),
+    check(profile["checkout"] == str(checkout) and profile["uid"] == str(os.getuid())
+          and re.fullmatch("[0-9a-f]{64}", profile["key"]),
           "Wrong enrolled checkout, account or companion")
+    binary = installed_binary(profile)
     result = subprocess.run([str(binary), operation], cwd="/", env={"PATH": "/usr/bin:/bin"},
                             input=json.dumps(fields).encode(), stdout=subprocess.PIPE,
                             timeout=180, check=True)
@@ -152,7 +144,7 @@ def verify(root, folder, request, operation="verify"):
           "Unexpected repository destination")
     labels, evidence = review(folder, request)
     fields = {k: request[k] for k in ("branch", "scope", "risk", "base", "main", "policy", "phase")}
-    fields.update(checkout=str(root.resolve()), origin=ORIGIN, request=digest(request),
+    fields.update(checkout=str(checkout_path(root)), origin=ORIGIN, request=digest(request),
                   checks=",".join(request["checks"]), **labels)
     if request["phase"] == "postflight":
         fields.update({k: request[k] for k in ("tree", "message", "title", "preflight", "tests")})
