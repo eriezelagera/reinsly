@@ -8,6 +8,17 @@ The report includes the verified revision and fingerprint. Verification rejects 
 
 After an authorized marketplace upgrade, append `--candidate FULL_REVISION` with the independently reviewed full commit ID to print proposed comments. Compare the fingerprint with the reviewed offline result. Save the two lines together after project approval and rerun without the flag. The command never installs, grants trust or writes pins.
 
+## Transfer a shared route
+
+Inventory each local reminder and denial by event, matcher and effect. Compare
+synthetic allow, deny, replay and disabled cases separately against each owner.
+Keep required protections independently enforceable with both plugins absent.
+Move only equivalent effects. Remove the overlapping local response and enable
+the shared capability together. Check fresh host registrations and count actual
+responses, including repeat calls. Restore the previous project settings and
+handlers together on any gap. Leave the stock context provider in place.
+Keep capture off before private access and never use private content as a fixture.
+
 ## Adoption and rollback
 
 Install a compatible reader before adding keys. Compare effective policy, project vetoes and actual installed identities in a disposable environment first. Use advisory mode before requiring checks. Restore compatible project settings **before** downgrading to an earlier release. Earlier readers reject unknown keys.

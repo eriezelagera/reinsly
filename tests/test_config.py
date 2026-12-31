@@ -235,7 +235,7 @@ class Settings(Sandbox):
     def test_invalid(self):
         (self.dir / "profiles/nested.toml").write_text('profiles=["local/nested"]')
         (self.dir / "profiles/link.toml").symlink_to(self.file)
-        for entry in ['a=b','schema_version=2','unknown=true','profiles=["default"]',
+        for entry in ['a=b','schema_version=3','unknown=true','profiles=["default"]',
                       'profiles=["strict","strict"]','profiles=["missing"]','profiles=["local/link"]',
                       'profiles=["local/../escape"]','profiles=["local/nested"]','hooks.stop="yes"',
                       'schema_version=true','tools.shell.mode="preferred"','hooks.stop=true',

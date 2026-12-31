@@ -40,7 +40,7 @@ def pre(event, policy, scope):
             return "apple-route", "Use the required MobileBuildMCP route for this operation.", True
     root = Path(scope.workspace).resolve()
     cwd = Path(event.get("cwd", root)).resolve()
-    if ".log" in command:
+    if ".log" in command and policy.hook_setting("hooks.routing.logs"):
         from .log_reads import large_log_read
         if large_log_read(command, root, cwd):
             note = ("Read docs separately. Never cat the log. Count by type over the whole log "
@@ -51,6 +51,9 @@ def pre(event, policy, scope):
     # Only simple, single-file commands. A line range alone cannot establish intent.
     reader, _, name = re.sub(r"^rtk (?:proxy )?", "", command).rpartition(" ")
     if not re.fullmatch(r"[\w./-]+\.(py|md)", name) or ".." in Path(name).parts or name.startswith("-"):
+        return
+    lane = "semantic" if name.endswith(".py") else "markdown"
+    if not policy.hook_setting("hooks.routing." + lane):
         return
     path = cwd / name
     if not path.is_relative_to(root) or path.resolve() != path or not path.is_file():
@@ -129,6 +132,9 @@ def handle(event, policy, state):
         if not advice:
             return
         key, note, required = advice
+        lane = {"large-log": "logs", "apple-route": "apple"}.get(key, key)
+        if not policy.hook_setting("hooks.routing." + lane):
+            return
         level = policy.get("enforcement.tool_routing")
         if level == "block" and required:
             return {"hookSpecificOutput": {"hookEventName": kind, "permissionDecision": "deny",

@@ -1,6 +1,6 @@
 import json
 
-from .config import ConfigError
+from .config import ConfigError, PARENTS
 
 
 def explain(config, key=None, overrides=False, risk=None):
@@ -13,7 +13,11 @@ def explain(config, key=None, overrides=False, risk=None):
         if overrides and history[-1]["source"] != "project":
             continue
         settings[name] = {**history[-1], "history": history}
-    report = {"schema_version": 1, "layers": config.sources, "settings": settings,
+        if name in PARENTS:
+            active = config.hook_setting(name)
+            settings[name].update(effective=active, event=PARENTS[name],
+                                  owner="core" if active and active != "off" else "unassigned")
+    report = {"schema_version": config.version, "layers": config.sources, "settings": settings,
             "external_policy": "unknown",
             "required_capabilities": config.get("policy.required_capabilities")}
     if risk is not None:
@@ -27,6 +31,8 @@ def render(report):
     for name, item in report["settings"].items():
         changes = (step["source"] + "=" + json.dumps(step["value"]) for step in item["history"])
         lines.append(f"{name:36} " + " → ".join(changes))
+        if "effective" in item:
+            lines[-1] += f" ({item['event']}, {item['owner']}, effective={json.dumps(item['effective'])})"
     if "requirements" in report:
         lines.append(f'{report["risk"]} ({report["mode"]}) · policy {report["policy_digest"]}')
         for phase, ids in report["requirements"].items():

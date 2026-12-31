@@ -141,6 +141,7 @@ def read(path):
 
 def project_settings(files):
     """Avoid loading the numeric parser for a complete, literal v1 header."""
+    files.version = 1
     if files.folder is None:
         return {}
     text = files.text(files.folder, "config.toml", optional=True)
@@ -155,8 +156,9 @@ def project_settings(files):
     else:
         project = tomllib.loads(text)
         version = project.pop("schema_version", None)
-        if type(version) is not int or version != 1:
-            raise ConfigError("Expected schema_version = 1")
+        if type(version) is not int or version not in (1, 2):
+            raise ConfigError("Expected schema_version = 1 or 2")
+        files.version = version
     return project
 
 
