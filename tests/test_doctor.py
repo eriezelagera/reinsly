@@ -162,7 +162,7 @@ class Health(Sandbox):
     def test_hooks_registration(self):
         from host_probe import hook_evidence
         entries = [{"pluginId": "reinsly@reinsly", "eventName": name, "trustStatus": "untrusted",
-                    "enabled": True} for name in ["preToolUse", "postToolUse", "sessionStart"]]
+                    "enabled": True} for name in ["preToolUse", "postToolUse", "sessionStart", "stop"]]
         data = hook_evidence(entries)
         self.assertFalse(data["trusted"])
         self.assertTrue(data["registered"])

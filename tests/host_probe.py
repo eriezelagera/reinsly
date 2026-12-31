@@ -73,7 +73,7 @@ def benchmark(core, cwd, samples=100):
 def hook_evidence(entries):
     owned = [item for item in entries if item.get("pluginId") == "reinsly@reinsly"]
     events = [item["eventName"] for item in owned]
-    return dict(registered=set(events) == {"sessionStart", "preToolUse", "postToolUse"},
+    return dict(registered=set(events) == {"sessionStart", "preToolUse", "postToolUse", "stop"},
                 trusted=bool(owned) and all(item["trustStatus"] == "trusted" for item in owned),
                 duplicate=len(events) != len(set(events)),
                 enabled=all(item["enabled"] for item in owned))
@@ -192,7 +192,7 @@ def exercise(base, samples):
         if not registry["registered"] or registry["duplicate"] or not registry["enabled"]:
             raise RuntimeError("Unexpected hook registry")
         print(f"Step {step+1}: {expected} both payloads matched, {len(skills)} skills visible, "
-              f"3 registered hooks, trusted={registry['trusted']}", flush=True)
+              f"4 registered hooks, trusted={registry['trusted']}", flush=True)
     if samples:
         print(json.dumps(benchmark(core, home, samples), indent=2))
 

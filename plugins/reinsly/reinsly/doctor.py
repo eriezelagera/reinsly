@@ -86,7 +86,7 @@ def diagnose(scope, observations, deep=False, *, config):
                 bool(extension) and extension != version, extension == version)
     if scope in ("all", "hooks"):
         hook = observations.get("hooks", {})
-        enabled = any(config.get("hooks." + k) for k in ("session_start", "pre_tool_use", "post_tool_use"))
+        enabled = any(config.get("hooks." + k) for k in ("session_start", "pre_tool_use", "post_tool_use", "stop"))
         required = hook.get("required", False)
         verified = (hook.get("registered") is True and hook.get("enabled") is True
                     and hook.get("trusted") is True and hook.get("delivered") is True

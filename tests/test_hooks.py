@@ -94,7 +94,7 @@ class Events(Sandbox):
     def test_command_and_registration(self):
         hook = CORE / "hooks/hooks.json"
         registry = json.loads(hook.read_text())["hooks"]
-        self.assertEqual(set(registry), {e["hook_event_name"] for e in self.events})
+        self.assertEqual(set(registry), {e["hook_event_name"] for e in self.events} | {"Stop"})
         for event in self.events:
             command = registry[event["hook_event_name"]][0]["hooks"][0]["command"]
             payload = json.dumps(dict(event, session_id="example", cwd=str(self.root)))

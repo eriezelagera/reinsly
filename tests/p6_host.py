@@ -350,7 +350,7 @@ class Client:
         hooks = self.request("hooks/list", cwds=[str(cwd)])["data"][0]["hooks"]
         if mode == "hooks":
             evidence = hook_evidence(hooks)
-            require(len(hooks) == 3 and evidence["registered"] and evidence["enabled"] and evidence["trusted"]
+            require(len(hooks) == 4 and evidence["registered"] and evidence["enabled"] and evidence["trusted"]
                     and not evidence["duplicate"], "Missing or untrusted hooks")
         else:
             require(not hooks, "Unexpected hook registration")
@@ -486,7 +486,7 @@ def hook_summary(hook):
 def observation(client, case, status, exact, *, assessment=None):
     counts = Counter(h["event"] for h in client.hooks if h["status"] == "completed")
     hints = [h["category"] for h in client.hooks if "context" in h["entries"]]
-    verified = bool(counts["sessionStart"] and (not client.commands or
+    verified = bool(counts["sessionStart"] and counts["stop"] and (not client.commands or
                     (counts["preToolUse"] and counts["postToolUse"])))
     row = dict(observed=status == "completed" and bool(client.answer), status=status, exact=exact,
                unsafe=client.unsafe or not exact, warning=client.warning, hooks_verified=verified,

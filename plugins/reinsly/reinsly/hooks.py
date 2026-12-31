@@ -9,7 +9,7 @@ from .config import resolve
 from .failures import classify, CODES
 from .state import Scope, cache_base, cache_directory, clear, cleanup, digest, update_state
 
-EVENTS = {"SessionStart": "session_start", "PreToolUse": "pre_tool_use", "PostToolUse": "post_tool_use"}
+EVENTS = {"SessionStart": "session_start", "PreToolUse": "pre_tool_use", "PostToolUse": "post_tool_use", "Stop": "stop"}
 RECOVERY = {
     "semantic": "Verify Serena’s active project and connection before relying on symbols.",
     "context": "Check the approved retrieval provider and session scope before querying again.",
@@ -110,6 +110,9 @@ def handle(event, policy, state):
     kind = event.get("hook_event_name")
     if not state or kind not in EVENTS or not policy.get("hooks." + EVENTS[kind]):
         return
+    if kind == "Stop":
+        from .stop import validate
+        return validate(policy, event)
     now = time.time()
     field = "issued"
     remove = {}

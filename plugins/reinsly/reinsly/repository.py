@@ -114,14 +114,14 @@ def working_gaps(root, base):
     return hidden, links, tracked
 
 
-def check_workspace(root, *, working=True):
+def check_workspace(root, *, working=True, query=git):
     # core.worktree can redirect status and diff even when --show-prefix is empty.
-    top = git(root, "rev-parse", "--show-toplevel").removesuffix(b"\n")
+    top = query(root, "rev-parse", "--show-toplevel").removesuffix(b"\n")
     if not os.path.isabs(top) or not os.path.samefile(root, top):
         raise ValueError("Expected checkout root")
     if not working:
         return
     # A repository-defined clean filter can execute even during a read-only diff.
-    keys = git(root, "config", "--name-only", "--null", "--list").lower().split(b"\0")
+    keys = query(root, "config", "--name-only", "--null", "--list").lower().split(b"\0")
     if any(key.startswith(b"filter.") and key.endswith((b".clean", b".process")) for key in keys):
         raise ValueError("Cannot safely inspect working tree filters")

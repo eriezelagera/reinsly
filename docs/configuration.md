@@ -50,6 +50,24 @@ Each guard supports `off` (default), `warn` once and `block` on every match.
 Use explicit branch names. Keep authoritative repository protections in place.
 See [coverage and limitations](validation.md#hook-boundaries).
 
+### Optional Stop checks
+
+Only schema 2 projects can enable Stop. All options default to false.
+Keep Stop off when another owner already runs equivalent checks or handles
+continuation. Test advisory mode first.
+
+```toml
+schema_version = 2
+hooks.stop = true
+hooks.validation.whitespace = true
+hooks.validation.structured_files = true
+hooks.validation.retry = false
+```
+
+With the Apple profile, add `hooks.validation.catalogs = true` for JSON syntax
+checks of changed string catalogs. The optional retry asks for one correction
+only when the host explicitly reports the first Stop. See [limits](validation.md#hook-boundaries).
+
 ## Schema 1 example
 
 ```toml
@@ -75,7 +93,7 @@ Resolve each leaf in order. Shipped default → optional explicit `--personal FI
 | tools.context.optional_operations | Limit reported optional operations to a subset of the context adapter. Omit to consider all exposed options or set `[]` for retrieval only. |
 | policy.required_capabilities | Project-only list, each must resolve to required mode |
 | hooks.session_start, pre_tool_use, post_tool_use | Boolean, default on |
-| hooks.stop | Only false in v1 |
+| hooks.stop | False in v1, optional in v2 |
 | enforcement.tool_routing | guide, warn, block |
 | enforcement.validation | adaptive, required |
 | continuity.owner | auto, provider, reinsly, none |

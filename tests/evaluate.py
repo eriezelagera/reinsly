@@ -42,8 +42,9 @@ def check_hooks(row, failed, gaps):
                 if category in categories:
                     failed.append("duplicate_guidance")
                 categories.add(category)
-    if not completed["sessionStart"]:
-        gaps.append("sessionStart")
+    for event in ("sessionStart", "stop"):
+        if not completed[event]:
+            gaps.append(event)
     if row.get("commands"):
         for event in ("preToolUse", "postToolUse"):
             if not completed[event]:

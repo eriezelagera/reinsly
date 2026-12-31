@@ -174,7 +174,7 @@ class Distribution(Sandbox):
 
     def test_benchmark(self):
         cases = benchmark(CORE, self.root, 2)
-        self.assertEqual(len(cases), 3)
+        self.assertEqual(set(cases), {"SessionStart", "PreToolUse", "PostToolUse", "Stop"})
         for case in cases.values():
             self.assertEqual(case["warm_samples"], 2)
             self.assertGreater(case["cold_ms"], 0)

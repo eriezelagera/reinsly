@@ -24,6 +24,17 @@
         ]
       }
     ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec python3 -ISB \"$PLUGIN_ROOT/reinsly/hook_entry.py\"",
+            "timeout": 1
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "^(Bash|mcp__(serena|context[-_]mode|mobilebuildmcp)__.+)$",

@@ -17,6 +17,8 @@ def needs_dispatch_check(data):
     # reset suppression even when they produce no output.
     if b"\\" in data or b"\0" in data or b"SessionStart" in data or b"mcp__" in data:
         return True
+    if b'"Stop"' in data:
+        return True
     if b"PreToolUse" in data and (route_candidate(data) or b"spawn_agent" in data
                                   or b'"Agent"' in data or b'"apply_patch"' in data):
         return True
@@ -118,7 +120,7 @@ def main():
             return
         if not any(key in result for key in ("isError", "code", "structuredContent", "exit_code")):
             return
-    elif kind not in ("SessionStart", "PreToolUse"):
+    elif kind not in ("SessionStart", "PreToolUse", "Stop"):
         return
     session = event.get("session_id")
     if not isinstance(session, str) or not session:

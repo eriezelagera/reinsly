@@ -149,7 +149,7 @@ class Bridge(Sandbox):
         version = json.loads((CORE / "plugin.json").read_text())["version"]
         cache = home / "plugins/cache/reinsly"
         hooks = [dict(eventName=event, enabled=True, trustStatus="trusted", pluginId="reinsly@reinsly")
-                 for event in ("sessionStart", "preToolUse", "postToolUse")]
+                 for event in ("sessionStart", "preToolUse", "postToolUse", "stop")]
         skills = []
         for package in ("reinsly", "reinsly-apple"):
             installed = cache / package / version
@@ -335,7 +335,7 @@ class Bridge(Sandbox):
 
     def test_untrusted_hooks_and_rate_warning_prevent_submission(self):
         hooks = [dict(eventName=name, enabled=True, trustStatus="untrusted", pluginId="reinsly@reinsly")
-                 for name in ("sessionStart", "preToolUse", "postToolUse")]
+                 for name in ("sessionStart", "preToolUse", "postToolUse", "stop")]
         c = client(dict(id=1, result={}), dict(id=2, result={"data": [{"hooks": hooks}]}))
         with self.assertRaises(RuntimeError):
             c.prepare(self.root, "hooks")
