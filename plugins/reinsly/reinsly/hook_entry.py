@@ -23,7 +23,9 @@ def needs_dispatch_check(data):
                                   or b'"Agent"' in data or b'"apply_patch"' in data):
         return True
     if b"PostToolUse" in data:
-        # Only a unique, unambiguous zero can rule out a Bash 127 here.
+        # A text response can coexist with unrelated exit metadata.
+        if b"command not found" in data or b": not found" in data:
+            return True
         key = b'"exit_code"'
         if data.count(key) != 1:
             return True
@@ -114,11 +116,14 @@ def main():
             return
     elif kind == "PostToolUse":
         result = event.get("tool_response")
-        if not isinstance(result, dict):
+        if isinstance(result, str) and event.get("tool_name") == "Bash":
+            if len(result) > 96 or ("command not found" not in result and ": not found" not in result):
+                return
+        elif not isinstance(result, dict):
             return
-        if event.get("tool_name") == "Bash" and result.get("exit_code") != 127:
+        elif event.get("tool_name") == "Bash" and result.get("exit_code") != 127:
             return
-        if not any(key in result for key in ("isError", "code", "structuredContent", "exit_code")):
+        elif not any(key in result for key in ("isError", "code", "structuredContent", "exit_code")):
             return
     elif kind not in ("SessionStart", "PreToolUse", "Stop"):
         return

@@ -39,7 +39,7 @@ def pre(event, policy, scope):
                                          "before the first run and after destination changes."), False
         if tool == "apply_patch":
             data = event.get("tool_input")
-            patch = data.get("input") if isinstance(data, dict) else data
+            patch = data.get("command", data.get("input")) if isinstance(data, dict) else data
             if isinstance(patch, str) and re.search(
                     r"(?m)^\*\*\* (?:(?:Update|Add|Delete) File|Move to): [^\r\n]+\.swift\r?$", patch):
                 return "apple-swift", "Before Swift edits, check scope, project preflight and affected targets.", False
@@ -92,13 +92,26 @@ def pre(event, policy, scope):
 def failure(event):
     tool = event.get("tool_name", "")
     result = event.get("tool_response")
+    if tool == "Bash":
+        data = event.get("tool_input")
+        command = data.get("command") if isinstance(data, dict) else None
+        if not isinstance(command, str):
+            return
+        match = re.fullmatch(r"(rtk|mdq)(?: [\w./ -]+)?", command)
+        if not match:
+            return
+        provider = match[1]
+        if isinstance(result, dict) and result.get("exit_code") == 127:
+            return provider, "command_not_found"
+        # Unified exec sends output alone. Match one shell diagnostic for
+        # the direct invocation. Never forward text or infer a permission.
+        if isinstance(result, str) and re.fullmatch(
+                rf"(?:zsh:1: command not found: {provider}|(?:ba)?sh: line 1: {provider}: command not found"
+                rf"|sh: 1: {provider}: not found)\r?\n?", result):
+            return provider, "command_not_found"
+        return
     if not isinstance(result, dict):
         return
-    if tool == "Bash" and result.get("exit_code") == 127:
-        command = event.get("tool_input", {}).get("command", "")
-        match = re.fullmatch(r"(rtk|mdq) [\w./ -]+", command)
-        if match:
-            return match[1], "command_not_found"
     match = re.fullmatch(r"mcp__(serena|mobilebuildmcp|context[-_]mode)__.+", tool)
     if match and result.get("isError") is not False:
         details = result.get("structuredContent") or result
