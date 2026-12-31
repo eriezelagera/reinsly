@@ -64,6 +64,12 @@ class Stop(Sandbox):
         self.config.write_text(self.config.read_text().replace("stop=true", "stop=false"))
         self.assertFalse(self.stop())
 
+    def test_bare_cr_is_invalid_in_both_toml_passes(self):
+        (self.root / "data.toml").write_bytes(b"a=1\rb=2")
+        self.assertIn("syntax", self.stop()["systemMessage"])
+        self.git("add", "data.toml")
+        self.assertIn("syntax", self.stop()["systemMessage"])
+
     def test_invalid_json_constant_and_staged_link(self):
         (self.root / "sample.json").write_text("[NaN,Infinity]")
         self.assertIn("syntax", self.stop()["systemMessage"])

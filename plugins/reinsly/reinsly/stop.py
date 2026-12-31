@@ -60,7 +60,7 @@ def working_text(root, name):
         parent = files._open(None, root, directory=True)
         for part in parts[:-1]:
             parent = files._open(parent, part, directory=True)
-        return files.text(parent, parts[-1])
+        return files.text(parent, parts[-1], normalize=False)
 
 
 def changed(raw):
