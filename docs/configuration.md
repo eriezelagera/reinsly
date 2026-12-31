@@ -25,6 +25,12 @@ the route is selected. It does not prove delivery or detect other hook owners.
 An unassigned route may still be handled locally. Install a compatible reader
 before editing the project and restore compatible settings before rollback.
 
+With schema 2, `profiles = ["apple"]` and `hooks.routing.apple = true` select
+Core's Swift patch and MobileBuildMCP build/test reminders. Check destinations
+again after a change even when the hint is suppressed. Preferred MobileBuildMCP
+allows a configured xcodebuild fallback. Only a required provider in block
+mode denies recognized direct builds. Apple registers no hooks.
+
 ### Session and guard options
 
 In schema 2 the project may enable `hooks.session.presence`, `freshness` and

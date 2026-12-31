@@ -14,7 +14,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "^(Bash|Agent|spawn_agent|mcp__github_mcp_server__(create|update)_pull_request|mcp__codex_apps__github_(create|update)_pull_request)$",
+        "matcher": "^(Bash|Agent|spawn_agent|apply_patch|mcp__mobilebuildmcp__(build(_run)?|test)_(macos|sim)|mcp__github_mcp_server__(create|update)_pull_request|mcp__codex_apps__github_(create|update)_pull_request)$",
         "hooks": [
           {
             "type": "command",
