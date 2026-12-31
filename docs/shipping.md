@@ -22,6 +22,14 @@ python3 -IB scripts/shipping.py preflight parser_fix_01 high
 
 All levels require the full offline suite and independent final review. Run package validation for plugin or marketplace changes. Use [the declared rows](../.reinsly/config.toml) for exact check IDs. Assess installed-host behavior separately whenever a change affects it. Record the host, candidate and observed result or explain why a host check does not apply. Missing required host evidence blocks approval. Live trials, installation or changes to trust require their own authority.
 
+## GitHub Actions
+
+When creating or changing a workflow, check every external action in its steps. Repeat this check during shipping review. Use the upstream repository’s latest stable release to identify the major version and verify that the publisher maintains the corresponding major tag. For example, a stable release of `v7.1.0` calls for `@v7`. Skip drafts and prereleases. Check runner compatibility and release notes for breaking changes, especially changes to permissions and credentials.
+
+Major tags can move as publishers ship fixes. Record the release, tag and compatibility evidence privately with the review. Apply routine updates silently. If the stable release or major tag cannot be verified, or upgrading needs a compatibility decision, pause that workflow change and report the blocker.
+
+Keep action references on single lines. The [offline tests](../tests/test_workflow_actions.py) check tag syntax for this repository’s block-style steps. They cannot establish upstream freshness or parse every YAML construct. Inspect all steps during review, including any syntax outside that check. Local paths, container images and calls to reusable workflows are outside this action-tag rule.
+
 ## Local Git hooks
 
 Inspect `git config --show-origin --get core.hooksPath` and existing hooks before opting in. After reviewing the scripts, a maintainer with no existing hook owner can run `git config --local core.hooksPath .githooks`. If hooks already exist, integrate all three checks with the existing owner and preserve the original arguments and stdin for each check. Do not replace unrelated hooks. Verify the active path on the branch where you work.
