@@ -4,6 +4,8 @@ This procedure applies to this repository. The two distributable plugins carry n
 
 ## Before editing
 
+Check `python3 -IB scripts/shipping.py approval-mode`. The default is `operator`. When it prints `native-required`, use the [Touch ID procedure](native-approvals.md) in place of the manual receipt and pin steps only. Keep the checks, reviews, explicit permissions and migration rules below. Stop on any other result.
+
 1. Review the checkout, existing hooks and current task. Verify the current `origin/main` against the intended upstream. Preserve unrelated work. Create a clean [working branch](../plugins/reinsly/references/git-naming.md) descended from that base. A clean branch can contain earlier reviewed work.
 2. Choose a unique scope ID such as `parser_fix_01` and the highest applicable risk. The path classifier checks every outgoing commit, including changes later reverted. Raise the level for the actual effect, including permission changes and destructive operations.
 3. Run preflight. The first call writes a private request and blocks. Have the operator verify it as described below, then rerun the same command before doing any edits. A pass binds the branch, parent, upstream, policy, scope and risk.

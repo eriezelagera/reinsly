@@ -7,6 +7,8 @@ description: Apply this repository's shipping rules before editing and before co
 
 Follow [the repository procedure](../../../docs/shipping.md). Keep approval records outside tracked files. Never write an owner pin, invent a receipt, bypass a hook or grant trust.
 
+Inspect `python3 -IB scripts/shipping.py approval-mode` before starting. For `native-required`, follow the [Touch ID procedure](../../../docs/native-approvals.md). Show the exact scope, evidence and intended permissions in chat and run the confirmation command yourself. Only the companion can request the owner's fingerprint. Reuse verified decisions. Stop on denial, uncertainty or a missing verifier. Never switch to manual pins on failure. For `operator`, follow the existing private operator procedure.
+
 1. Confirm scope, target branch, current remote base, existing edits and risk. Use the highest applicable level. Check the original clean preflight before edits. Stop on missing proof or changed direction.
 2. Freeze the complete index, check the staged diff for sensitive content and apply the [GitHub Actions checks](../../../docs/shipping.md#github-actions) to changed workflows. Run the focused checks and use the shipping test command once per snapshot. Report installed-host observations separately.
 3. Own reviewer coordination. Follow [the shared review contract](../../../plugins/reinsly/skills/prepare-delivery/SKILL.md#independent-review) once per required review. Reconcile earlier attempts and reuse verified evidence. Require authorized, isolated read-only review of the exact request. Escalate unresolved findings or unavailable isolation. Never run a second dispatcher.

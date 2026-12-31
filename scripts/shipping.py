@@ -9,7 +9,9 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "plugins/reinsly"))
+import approvals
 from reinsly.config import identifier, resolve
 from reinsly.governance import read_proof, valid_review
 from reinsly.repository import check_workspace, content_gaps, git, revision, working_gaps
@@ -168,11 +170,17 @@ def run_suite(root):
                    cwd=root, env=env, check=True, timeout=1200)
 
 
-def receive(root, folder, request):
+def receive(root, folder, request, confirm=False):
     """Owner supplies a receipt after checking the actual records, never an agent flag."""
     token = digest(request)
     path = folder / (token + ".json")
     save(folder / (token + ".request.json"), request)
+    if approvals.enrolled(root):
+        receipt = approvals.verify(root, folder, request, "confirm" if confirm else "verify")
+        current(receipt)
+        save(approvals.index(folder, request["branch"], request["phase"]), request)
+        return receipt
+    require(not confirm, "Native confirmation requires protected enrollment")
     require(path.is_file(), f"Awaiting {request['phase']} receipt {path.name}")
     receipt = read_proof(path)
     current(receipt)
@@ -226,6 +234,13 @@ def envelope(config, folder, pre, request, receipt, candidate):
 
 
 def pinned(root, folder, phase):
+    if approvals.enrolled(root):
+        branch = git(root, "symbolic-ref", "--short", "HEAD").decode().strip()
+        request = approvals.lookup(folder, branch, phase)
+        receipt = receive(root, folder, request)
+        if phase == "preflight":
+            return read_proof(folder / (digest(receipt) + ".verified.json"))
+        return request
     pointer = key(root, phase)
     require(re.fullmatch("[0-9a-f]{64}", pointer), "Invalid owner pin")
     return read_proof(folder / (pointer + ".verified.json"))
@@ -241,16 +256,34 @@ def commit_details(root, oid, parent, tree):
 def pending_update(root, lines):
     """Inspect the actual commit while Git still holds the branch lock."""
     updates = [line.split(" ", 2) for line in lines if line.rpartition(" ")[2].startswith("refs/heads/")]
-    if not updates or b"reinsly.commit" not in git(
+    if not updates:
+        return
+    native = approvals.enrolled(root)
+    if native:
+        # Git creates a new branch before switching HEAD. Only permit a fresh
+        # named ref at the exact upstream baseline, never a new commit here.
+        if len(updates) == 1:
+            old, new, ref = updates[0]
+            if old == "0" * len(new):
+                require(not validate_name("branch", ref[11:]) and new == revision(root, MAIN)
+                        and approvals.absent(root, ref),
+                        "Create a named branch at origin/main")
+                return
+        target = git(root, "symbolic-ref", "HEAD").decode().strip()
+        require(len(updates) == 1 and updates[0][2] == target, "Unexpected native branch update")
+    elif b"reinsly.commit" not in git(
             root, "config", "--local", "--no-includes", "--name-only", "--list", "-z").split(b"\0"):
         return
-    target, _, pin = key(root, "commit").partition(":")
-    require(target.startswith("refs/heads/") and not validate_name("branch", target[11:])
-            and re.fullmatch("[0-9a-f]{64}", pin), "Invalid branch-scoped commit pin")
+    else:
+        target, _, pin = key(root, "commit").partition(":")
+        require(target.startswith("refs/heads/") and not validate_name("branch", target[11:])
+                and re.fullmatch("[0-9a-f]{64}", pin), "Invalid branch-scoped commit pin")
     if all(ref != target for _, _, ref in updates):
         return
     folder = private(root)
     post = pinned(root, folder, "postflight")
+    if native:
+        require(digest(post) == os.environ.get("REINSLY_DELIVERY_REQUEST"), "Delivery request changed")
     receipt = receive(root, folder, post)
     require(target == "refs/heads/" + post["branch"], "Wrong approved branch")
     start = pinned(root, folder, "preflight")
@@ -264,13 +297,22 @@ def pending_update(root, lines):
         require(old == post["base"] and revision(root, new) == new, "Unexpected branch update")
         snapshot = {k: post[k] for k in ("branch", "main", "policy", "base", "tree",
                                         "scope", "risk", "preflight")}
-        approved(root, "commit", dict(target=target, candidate=old + "+" + digest(snapshot),
-                                      postflight=digest(receipt)))
+        if native:
+            approvals.permission(post, "commit", new)
+        else:
+            approved(root, "commit", dict(target=target, candidate=old + "+" + digest(snapshot),
+                                          postflight=digest(receipt)))
         actual, people = commit_details(root, new, old, post["tree"])
         require(actual == post["message"] and people == post["identities"], "Commit metadata changed")
+        if native:
+            approvals.verify(root, folder, post, "consume-commit")
 
 
 def delivery(root, args):
+    native = approvals.enrolled(root)
+    confirm = getattr(args, "confirm", False)
+    require(native or not (confirm or getattr(args, "through", None) or getattr(args, "expected_old", None)),
+            "Native options require protected enrollment")
     if os.environ.get("GIT_INDEX_FILE"):
         normal = root / git(root, "rev-parse", "--git-path", "index").decode().strip()
         require((root / os.environ["GIT_INDEX_FILE"]).resolve() == normal.resolve(),
@@ -290,7 +332,7 @@ def delivery(root, args):
         require(tree == git(root, "rev-parse", "HEAD^{tree}").decode().strip(), "Start before edits")
         request = dict(common, phase="preflight", base=head, scope=args.scope, risk=args.risk,
                        checks=config.requirements(args.risk)["preflight"])
-        receipt = receive(root, folder, request)
+        receipt = receive(root, folder, request, confirm)
         proof = envelope(config, folder, None, request, receipt, head)
         save(folder / (digest(receipt) + ".verified.json"), dict(request=request, proof=proof))
         return
@@ -302,7 +344,8 @@ def delivery(root, args):
     require(pre == dict(common, phase="preflight", base=base, scope=pre["scope"], risk=risk,
                         checks=config.requirements(risk)["preflight"]), "Preflight context changed")
     before = receive(root, folder, pre)
-    require(digest(before) == key(root, "preflight"), "Preflight pin changed")
+    if not native:
+        require(digest(before) == key(root, "preflight"), "Preflight pin changed")
     require(digest(start["proof"]) == digest(build_record(config, None, pre, before, base)),
             "Original preflight changed")
     pushing = args.action in {"push", "pre-push"}
@@ -338,18 +381,41 @@ def delivery(root, args):
         people = identities(root)
     post = dict(snapshot, phase="postflight", checks=config.requirements(risk)["postflight"],
                 message=message, title=title, identities=people, tests=digest(tests))
-    receipt = receive(root, folder, post)
+    if native:
+        if args.action == "postflight":
+            post["delivery"] = approvals.plan(root, post, args.through or "postflight",
+                                              tests["issued"], args.expected_old)
+        else:
+            post["delivery"] = checked["delivery"]
+        # This correlation ID never grants permission. Require the same signed
+        # request across resumption, both Git commands and all three hooks.
+        expected = getattr(args, "expected_request", None)
+        if args.action in {"commit-msg", "pre-push"}:
+            expected = os.environ.get("REINSLY_DELIVERY_REQUEST")
+            require(expected is not None, "Use the native delivery runner")
+        if expected is not None:
+            require(digest(post) == expected, "Delivery request changed")
+    receipt = receive(root, folder, post, confirm)
     require(receipt["issued"] >= tests["issued"], "Review predates tests")
     candidate = base + "+" + digest(snapshot)
     target = "refs/heads/" + branch
     consent = dict(target=target, candidate=candidate, postflight=digest(receipt))
     if pushing:
-        approved(root, "commit", consent)
+        if native:
+            approvals.permission(post, "push", head)
+        else:
+            approved(root, "commit", consent)
         require(digest(checked) == digest(post), "Final approval changed")
         url = git(root, "remote", "get-url", "--push", "origin").decode().removesuffix("\n")
         if args.action == "pre-push":
             require(args.remote == "origin" and args.url == url, "Unexpected remote")
-            validate_refs(root, protocol_lines(), target, head)
+            lines = protocol_lines()
+            validate_refs(root, lines, target, head)
+            if native:
+                approvals.permission(post, "push", head, lines[0].split(" ")[3])
+                approvals.verify(root, folder, post, "consume-push")
+        if native:
+            return
         approved(root, "push", dict(head=head, target=target, destination=digest(url),
                                     postflight=digest(receipt)))
         return
@@ -358,7 +424,11 @@ def delivery(root, args):
     require(frozen(root, base) == tree, "Candidate drift")
     if args.action == "commit-msg":
         require(args.file.read_text().rstrip("\n") == message, "Commit message changed")
-    approved(root, "commit", consent)
+    if native:
+        if args.action == "commit-msg":
+            approvals.permission(post, "commit")
+    else:
+        approved(root, "commit", consent)
     save(folder / (digest(receipt) + ".verified.json"), post)
 
 
@@ -378,13 +448,18 @@ def validate_refs(root, lines, target, head):
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("approval-mode")
     start = sub.add_parser("preflight")
     start.add_argument("scope")
     start.add_argument("risk", choices=LEVELS)
+    start.add_argument("--confirm", action="store_true")
     sub.add_parser("test")
     final = sub.add_parser("postflight")
     final.add_argument("message")
     final.add_argument("--title")
+    final.add_argument("--confirm", action="store_true")
+    final.add_argument("--through", choices=("postflight", "commit", "push"))
+    final.add_argument("--expected-old")
     sub.add_parser("commit-msg").add_argument("file", type=Path)
     sub.add_parser("reference-transaction")
     sub.add_parser("push")
@@ -393,6 +468,9 @@ def main():
     hook.add_argument("url")
     args = parser.parse_args()
     require(Path.cwd().resolve() == ROOT, "Run from the repository root")
+    if args.action == "approval-mode":
+        print("native-required" if approvals.enrolled(ROOT) else "operator")
+        return
     if args.action == "reference-transaction":
         return pending_update(ROOT, protocol_lines())
     delivery(ROOT, args)
