@@ -17,7 +17,8 @@ def needs_dispatch_check(data):
     # reset suppression even when they produce no output.
     if b"\\" in data or b"\0" in data or b"SessionStart" in data or b"mcp__" in data:
         return True
-    if b"PreToolUse" in data and (route_candidate(data) or b"spawn_agent" in data or b'"Agent"' in data):
+    if b"PreToolUse" in data and (route_candidate(data) or b"spawn_agent" in data
+                                  or b'"Agent"' in data or b'"apply_patch"' in data):
         return True
     if b"PostToolUse" in data:
         # Only a unique, unambiguous zero can rule out a Bash 127 here.

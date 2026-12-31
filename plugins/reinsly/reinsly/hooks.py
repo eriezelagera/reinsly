@@ -29,7 +29,21 @@ def route(policy, capability, provider, note, *, fallback, exact=True):
 
 
 def pre(event, policy, scope):
-    if event.get("tool_name") != "Bash":
+    tool = event.get("tool_name")
+    apple = (policy.version == 2 and policy.hook_setting("hooks.routing.apple")
+             and policy.get("tools.apple_build.mode") in ("preferred", "required")
+             and policy.get("tools.apple_build.provider") == "mobilebuildmcp")
+    if apple and isinstance(tool, str):
+        if re.fullmatch(r"mcp__mobilebuildmcp__(?:build(?:_run)?|test)_(?:macos|sim)", tool):
+            return "apple-destination", ("Verify MobileBuildMCP defaults, project, scheme and destination "
+                                         "before the first run and after destination changes."), False
+        if tool == "apply_patch":
+            data = event.get("tool_input")
+            patch = data.get("input") if isinstance(data, dict) else data
+            if isinstance(patch, str) and re.search(
+                    r"(?m)^\*\*\* (?:(?:Update|Add|Delete) File|Move to): [^\r\n]+\.swift\r?$", patch):
+                return "apple-swift", "Before Swift edits, check scope, project preflight and affected targets.", False
+    if tool != "Bash":
         return
     command = event.get("tool_input", {}).get("command", "")
     if (command in ("git status", "git diff --stat")
@@ -39,6 +53,8 @@ def pre(event, policy, scope):
         if (policy.get("tools.apple_build.mode") == "required"
                 and policy.get("tools.apple_build.provider") == "mobilebuildmcp"):
             return "apple-route", "Use the required MobileBuildMCP route for this operation.", True
+        if apple and "xcodebuild" not in policy.get("tools.apple_build.fallback", []):
+            return "apple-route", "Prefer MobileBuildMCP. Verify any required CLI fallback.", False
     root = Path(scope.workspace).resolve()
     cwd = Path(event.get("cwd", root)).resolve()
     if ".log" in command and policy.hook_setting("hooks.routing.logs"):
@@ -147,14 +163,14 @@ def handle(event, policy, state):
         if not advice:
             return
         key, note, required = advice
-        lane = {"large-log": "logs", "apple-route": "apple"}.get(key, key)
+        lane = "apple" if key.startswith("apple-") else "logs" if key == "large-log" else key
         if not policy.hook_setting("hooks.routing." + lane):
             return
         level = policy.get("enforcement.tool_routing")
         if level == "block" and required:
             return {"hookSpecificOutput": {"hookEventName": kind, "permissionDecision": "deny",
                                            "permissionDecisionReason": note + " Stop if the required route is unavailable."}}
-        if level in ("warn", "block") and key != "large-log":
+        if level in ("warn", "block") and key not in ("large-log", "apple-swift", "apple-destination"):
             # One warning and one escalation per route, even across concurrent calls.
             if update_state(state, {field: [key]}, now, claim=True):
                 return {"hookSpecificOutput": {"hookEventName": kind, "additionalContext": "Warning: " + note}}

@@ -116,3 +116,22 @@ class SharedHooks(Sandbox):
         self.configure('hooks.guards.tracked_edits="block"')
         self.assertFalse(self.shell("sed -i s/a/b/ untracked.py"))
         self.assertEqual(self.shell("sed -i '' s/a/b/ unit.py")["permissionDecision"], "deny")
+
+    def test_apple_advice_stays_in_selected_routes(self):
+        build = "mcp__mobilebuildmcp__build_sim"
+        patch = {"input": "*** Begin Patch\n*** Update File: Feature.swift\n*** End Patch"}
+        for settings in ('profiles=["apple"]', 'hooks.routing.apple=true',
+                         'profiles=["apple"]\nhooks.routing.apple=true\nhooks.pre_tool_use=false'):
+            self.configure(settings)
+            self.assertFalse(self.event(tool=build))
+            self.assertFalse(self.event(tool="apply_patch", tool_input=patch))
+        self.configure('profiles=["apple"]\nhooks.routing.apple=true\nenforcement.tool_routing="warn"')
+        note = self.event(tool=build)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("destination", note)
+        self.assertNotIn("Warning", note)
+        self.assertFalse(self.event(tool=build))
+        self.assertFalse(self.event(tool="apply_patch", tool_input={"input": "print('File.swift')"}))
+        self.assertIn("Swift", self.event(tool="apply_patch", tool_input=patch)
+                      ["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("MobileBuildMCP", self.shell("xcodebuild test")["additionalContext"])
+        self.assertFalse(self.event(tool="mcp__mobilebuildmcp__session_show_defaults"))
