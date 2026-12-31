@@ -57,15 +57,33 @@ def protected(args, root, names):
             rest = rest[1:]
         return bool(rest) and rest[0].removeprefix("refs/heads/") in names
     if op == "push":
-        operands = [arg for arg in rest if arg not in ("--delete", "-d", "--force", "-f", "-u",
-                                                       "--set-upstream", "--force-with-lease", "--quiet", "-q",
-                                                       "-v", "--verbose", "--progress", "--porcelain", "--atomic",
-                                                       "--no-verify", "--no-progress", "--signed", "--no-signed")]
-        if any(arg.startswith("-") for arg in operands):
-            return False
-        return any(ref.lstrip("+").split(":")[-1].removeprefix("refs/heads/") in names
-                   for ref in operands[1:])
+        return push_targets(rest, names)
     return False
+
+
+def push_targets(args, names):
+    """Separate the remote, value-taking options and literal destination refs."""
+    from getopt import GetoptError, gnu_getopt
+    flags = ("verbose quiet delete dry-run porcelain force force-with-lease force-if-includes "
+             "thin set-upstream progress prune verify follow-tags signed atomic ipv4 ipv6").split()
+    values = ["repo=", "push-option=", "receive-pack=", "exec=", "recurse-submodules="]
+    # Git's optional long option values require '='. They never consume a ref.
+    args = [a.split("=", 1)[0] if a.startswith(("--force-with-lease=", "--signed=")) else a
+            for a in args]
+    try:
+        options, operands = gnu_getopt(args, "vqdnfu46o:", flags + ["no-" + f for f in flags] + values)
+    except GetoptError:
+        return False
+    dry = False
+    remote = False
+    for option, _ in options:
+        if option in ("-n", "--dry-run", "--no-dry-run"):
+            dry = option != "--no-dry-run"
+        if option == "--repo":
+            remote = True
+    refs = operands if remote else operands[1:]
+    return not dry and any(ref.lstrip("+").split(":")[-1].removeprefix("refs/heads/") in names
+                           for ref in refs)
 
 
 def tracked_edit(args, root, cwd):
