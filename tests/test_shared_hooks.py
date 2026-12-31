@@ -32,6 +32,32 @@ class SharedHooks(Sandbox):
     def shell(self, command):
         return self.event(tool_input={"command": command}).get("hookSpecificOutput", {})
 
+    def test_shell_text_recovery_is_exact_and_once_per_provider(self):
+        self.configure("hooks.post_tool_use=true")
+
+        def post(command, output):
+            return self.event("PostToolUse", tool_input={"command": command}, tool_response=output)
+
+        diagnostic = "zsh:1: command not found: rtk\n"
+        for command, output in (
+                ("rtk git status", "ok\n"), ("rtk git status", "private\n" + diagnostic),
+                ("rtk git status", diagnostic + "private\n"), ("mdq --version", diagnostic),
+                ("rtk git status && pwd", diagnostic), ("echo rtk", diagnostic),
+                ("rtk git status", {"exit_code": 0, "stdout": diagnostic}),
+                ("rtk git status", "Process exited with code 127\n")):
+            with self.subTest(command=command, output=output):
+                self.assertFalse(post(command, output))
+        for command, output in (("rtk git status", diagnostic),
+                                ("mdq --version", "bash: line 1: mdq: command not found\n")):
+            response = post(command, output)["hookSpecificOutput"]
+            self.assertEqual(response["hookEventName"], "PostToolUse")
+            self.assertIn("additionalContext", response)
+            self.assertNotIn("command not found", response["additionalContext"])
+            self.assertFalse(post(command, output))
+            self.assertFalse(post(command, {"exit_code": 127}))
+        self.configure("hooks.post_tool_use=false")
+        self.assertFalse(post("rtk git status", diagnostic))
+
     def test_existing_consumers_remain_silent(self):
         for directory in (".git/records", ".agents/local"):
             self.configure(f'profiles=["apple"]\ncontinuity.owner="provider"\n'
