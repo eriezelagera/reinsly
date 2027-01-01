@@ -21,6 +21,8 @@ Keep capture off before private access and never use private content as a fixtur
 
 ## Adoption and rollback
 
+Version Core and Apple together. Choose the shared version using the largest compatibility change across either package. See [release versioning](../plugins/reinsly/references/versioning.md) for the release lifecycle and [Apple release versioning](../plugins/reinsly-apple/references/apple-versioning.md) for app builds.
+
 Install a compatible reader before adding keys. Compare effective policy, project vetoes and actual installed identities in a disposable environment first. Use advisory mode before requiring checks. Restore compatible project settings **before** downgrading to an earlier release. Earlier readers reject unknown keys.
 
 Development uses `0.1.0` for both packages. Reserve `1.0.0` for the first formal release. Keep the frozen `1.3.0` pilot and its evidence separate. Pin each candidate by full revision, working delta if present and offline fingerprint. Compare inventory, hashes and executable modes for both packages, even across equal versions. If a host retains stale bytes or rejects a lower version, use a fresh disposable profile or verified removal and reinstall there. Block acceptance until identity matches.
