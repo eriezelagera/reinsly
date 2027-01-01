@@ -6,12 +6,12 @@ Before choosing a version, check the last public release for each platform in Ap
 
 | Identity | Example | Purpose |
 | --- | --- | --- |
-| Marketing version | `1.0` | User-facing release, typically `MARKETING_VERSION` → `CFBundleShortVersionString` |
+| Marketing version | `1.0.0` | User-facing release, typically `MARKETING_VERSION` → `CFBundleShortVersionString` |
 | Release candidate | `RC7` | Seventh attempt at the intended release, tracked separately from the build number |
 | Build number | `42` | Specific build, typically `CURRENT_PROJECT_VERSION` → `CFBundleVersion` |
 | Git tag | `v1.0.0` | Project-defined release label |
 
-Preserve the exact marketing version in the bundle and App Store Connect. A project can map Apple version `1.0` to Git tag `v1.0.0`. Check for an existing equivalent tag such as `v1.0` before creating another. Keep candidate suffixes in Git or release records.
+For new builds, use three numeric components (`X.Y.Z`) in the bundle and match the [version number in App Store Connect](https://developer.apple.com/help/glossary/version-number). Keep the `v` prefix and candidate suffixes in Git or release records. Preserve the exact version in historical evidence. For example, if an earlier build used `1.0`, reconcile any existing `v1.0` tag or release before creating `v1.0.0`.
 
 For a replacement candidate, keep the intended marketing version and allocate a higher unused build number through the project's existing build system. Check the archived app and embedded targets on each platform. Record the source revision, bundle IDs, versions and build numbers. [Apple build identity](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds)
 
