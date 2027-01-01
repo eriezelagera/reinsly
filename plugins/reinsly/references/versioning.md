@@ -30,7 +30,7 @@ For downloadable ZIP builds, name the archive `<Product>-X.Y.Z-<platform>-<archi
 
 Integrate changes into the default branch and release from a reviewed commit there. If a fix must exclude later work, cut a short-lived branch from the shipped tag and carry the fix back to the default branch. Avoid a separate branch for every candidate.
 
-1. Pick the intended stable version. Record each candidate's source revision and build identity. When tracking candidates in Git, use immutable tags such as `v1.0.0-rc.1`, then `v1.0.0-rc.2` for a replacement. Restart at RC1 for a new version.
+1. Pick the intended stable version. Record each candidate's source revision and build identity. When tracking candidates in Git, use immutable tags such as `v1.0.0-rc.1`. For a replacement, compare the RC numbers for that version numerically. Check remote tags and reserved numbers before allocating the next one. For example, follow `v1.0.0-rc.9` with `v1.0.0-rc.10`. Start a new version at `v1.0.1-rc.1` for the next patch.
 2. Record the tested artifact's digest or the distribution service's build ID. If source or packaged contents change, allocate a new candidate and repeat affected checks.
 3. Promote the exact validated artifact when the channel permits. If a package embeds a prerelease version that must change for publication, validate the final package separately.
 
