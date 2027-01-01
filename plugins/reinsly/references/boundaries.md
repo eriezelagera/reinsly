@@ -4,6 +4,12 @@ Read the active project's instructions and select the applicable workflow before
 
 Before recommending a change, verify current behavior. Separate facts from assumptions and risks. Prefer built-in options that meet the need. For custom work or new restrictions, explain the demonstrated gap or explicit requirement, the benefit and what users would lose. Resolve material trade-offs before implementing the affected work. If evidence is missing, identify the smallest useful check. Revisit advice when evidence changes.
 
+## Engineering simplicity
+
+Never over-engineer. Use the simplest approach that meets the request and existing safeguards. Omit every unnecessary change or step.
+
+## Scope and evidence
+
 Work in the repository that owns the requested behavior. Expand scope only for a stated requirement or a verified dependency. Preserve existing edits, user data, compatibility and offline safeguards. Check the requested outcome where it must work before claiming completion.
 
 Choose the route by intent before the first lookup. Project policy controls. Where available, use Serena for symbols after confirming its project, MDQ for named Markdown sections and RTK for supported shell commands. Literal search and exact line inspection remain useful for their own purposes. If the preferred tool cannot answer, explain the gap briefly and use only an allowed fallback. Stop if a required route has no permitted alternative.

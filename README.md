@@ -99,7 +99,6 @@ Your project’s skills, checks and approval rules take priority. For example, t
 | Tools and defaults | [Profiles and overrides](docs/configuration.md) let you choose tools for code navigation, Markdown, shell output and Apple builds in `.reinsly/config.toml`. |
 | Model and reasoning effort | Codex controls the active model and effort. The planning skill can recommend settings for implementation. Reinsly does not switch models automatically. |
 | Checks by risk | [Project checks](docs/configuration.md#project-checks) define which checks apply before and after edits. [Evidence checks](docs/validation.md#project-evidence) distinguish reported results from independent verification. |
-| Human approval | [Per-repository approval](docs/configuration.md#human-approval) defaults to `off`. A project runner can require manual or biometric approval independently of automated checks. |
 | Review and release | [Independent review](docs/validation.md#independent-review-before-shipping) can use an approved reviewer or verified sign-off. Drafting a title alone never starts a review. Passing checks does not authorize a push or release. |
 | Temporary resources | A project runner can [track temporary files and simulators](docs/validation.md#managed-cleanup) and restore borrowed settings. Installation alone never starts cleanup. |
 
@@ -117,7 +116,7 @@ The default is `adaptive`. The `strict` profile sets it to `required`. To inspec
 
 This repository uses its own [project configuration](.reinsly/config.toml) to choose checks by risk. A documentation edit needs a scope check before work starts. Changes to the shipping rules also need an independent design review. Every delivery candidate requires the offline suite and an independent review of the exact change.
 
-See the [contributor shipping procedure](docs/shipping.md) before editing. Reinsly retains its existing operator or enrolled Touch ID gate until the [protected evidence verifier](docs/protected-verifier.md) passes separate host and remote trials. Installing either plugin in another project leaves that project's shipping rules unchanged.
+See the [contributor shipping procedure](docs/shipping.md) before editing. Reinsly uses automated quality checks, independent review and explicit authorization for delivery. Installing either plugin in another project leaves that project's shipping rules unchanged.
 
 ## Verify the checkout
 

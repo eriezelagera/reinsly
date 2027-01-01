@@ -12,8 +12,6 @@ Follow [project and evidence boundaries](../../references/boundaries.md). For wo
 3. Before the first delivery write, run the independent review step below. Recheck the candidate and project gates before each protected action. Report readiness, gaps and rollback.
 4. Preparation grants no authority to write. For separately authorized delivery, verify the saved head and requested PR metadata before reporting success or retrying an ambiguous write. Stop at the pushed head for branch-only requests. Merge, signing, publication and trust require separate authority.
 
-Check the project's approval policy separately from quality checks. Human approval defaults to off. Preserve existing project gates. If manual or biometric approval is required, use the project's trusted verifier and stop on missing proof. Never infer authority from a passing check or a disabled prompt.
-
 Confirm managed cleanup and protected evidence custody before declaring completion. Follow the cleanup procedure in the shared boundaries above.
 
 ## Independent review
