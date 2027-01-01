@@ -12,6 +12,12 @@ Use the project's release policy first. Where it leaves a choice, follow [Semant
 
 Choose the largest bump required by the changes since the last stable release. For example, removing a supported configuration key breaks compatibility even if the same release also fixes bugs. Document how consumers can migrate.
 
+## Release conventions
+
+For stable releases, use `vX.Y.Z` for both the Git tag and GitHub release title. Use `X.Y.Z` for the app or package version. Open release notes with a short, quirky headline.
+
+For downloadable ZIP builds, name the archive `<Product>-X.Y.Z-<platform>-<architecture>.zip` and append `.sha256` for its checksum file. For example, ship `Sample-1.0.0-macOS-universal.zip` with `Sample-1.0.0-macOS-universal.zip.sha256`.
+
 ## Release candidates
 
 1. Pick the intended stable version. Identify each candidate with its source revision and a distinct build or prerelease identifier. For example, `v1.0.0-rc.2` can identify the second candidate for `v1.0.0` in Git.

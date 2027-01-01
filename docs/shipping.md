@@ -37,6 +37,8 @@ The gate invokes the existing isolated `~/.codex/bin/reinsly-review` helper for 
 
 ## Deliver
 
+Follow the shared [release conventions](../plugins/reinsly/references/versioning.md#release-conventions) when releasing Core and Apple together.
+
 If authorized, use the reviewed [Git hooks](../.githooks/) for commit and push. Verify any existing hook owner before enabling hooks. The hooks check the reviewed commit and restrict pushes to one matching branch on origin. GitHub protections and required checks enforce integration. Use a PR, verify the remote head, title and assignees, and stop at the authorized step. Reconcile Git state before retrying a write.
 
 Keep quality records in the ignored owner-only `.agents/local/shipping/` directory. Never stage them. Missing, stale or changed evidence blocks delivery. Preserve the work and start from fresh preflight when the baseline changes or the record expires.

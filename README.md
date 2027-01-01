@@ -88,7 +88,7 @@ Use it to [review Swift](plugins/reinsly-apple/skills/review-swift-code/SKILL.md
 
 > Use `reinsly-apple:validate-apple-platforms` to find which app and widget targets use this package. Tell me what the simulator tests cover and what still needs a device.
 
-If your project pins both plugins, follow the [installation and rollback guide](docs/adoption.md#verify-a-marketplace-update) to verify the installed pair offline.
+Follow the [installation and rollback guide](docs/adoption.md#verify-a-marketplace-update) to verify the installed pair offline.
 
 ## How Reinsly fits your project
 
