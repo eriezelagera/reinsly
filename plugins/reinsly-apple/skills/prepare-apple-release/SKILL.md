@@ -5,7 +5,7 @@ description: Assess readiness of an authorized Apple distribution candidate. Ski
 
 # prepare apple release
 
-Follow [project and evidence boundaries](../../references/boundaries.md).
+Follow [project and evidence boundaries](../../references/boundaries.md) and [Apple release versioning](../../references/apple-versioning.md).
 
 1. Confirm bundle identity, build and version, intended environment, entitlements, signing and distribution prerequisites from approved sources.
 2. Separate archive, signature, upload, processing, tester availability and production adoption. Preserve prior versions and record rollback limitations.

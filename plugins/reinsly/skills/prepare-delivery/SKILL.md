@@ -7,12 +7,12 @@ description: Prepare delivery candidates and coordinate independent review befor
 
 Follow [project and evidence boundaries](../../references/boundaries.md). For wording only, use the naming step and return the draft without dispatch or writes.
 
+For a versioned release, apply the project's conventions and [release versioning guidance](../../references/versioning.md).
+
 1. Confirm the authorized stopping point and resolve outstanding decisions affecting the PR's scope. Pin base, head and task-owned changes including new files. Check required tests and original preflight. Use delegated `change-size` against the immediate parent where configured. Report partial counts.
 2. Check the final wording with the project's checker or, for shared defaults, the [bundled launcher](../../bin/reinsly) described in [Git naming](../../references/git-naming.md). Use `check-name-pair` for a commit subject and PR title together. Follow the project template and prefer an existing open PR for the same outcome. Separate local checks from remote acceptance.
 3. Before the first delivery write, run the independent review step below. Recheck the candidate and project gates before each protected action. Report readiness, gaps and rollback.
 4. Preparation grants no authority to write. For separately authorized delivery, verify the saved head and requested PR metadata before reporting success or retrying an ambiguous write. Stop at the pushed head for branch-only requests. Merge, signing, publication and trust require separate authority.
-
-Check the project's approval policy separately from quality checks. Human approval defaults to off. Preserve existing project gates. If manual or biometric approval is required, use the project's trusted verifier and stop on missing proof. Never infer authority from a passing check or a disabled prompt.
 
 Confirm managed cleanup and protected evidence custody before declaring completion. Follow the cleanup procedure in the shared boundaries above.
 

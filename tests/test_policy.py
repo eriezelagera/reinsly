@@ -19,25 +19,6 @@ class Policy(Sandbox):
     def cli(self, *args):
         return subprocess.run([BIN, "--root", self.root, *args], capture_output=True, text=True)
 
-    def test_approval_default_and_source(self):
-        key = "governance.approval.mode"
-        original = self.put("")
-        self.assertEqual(original.get(key), "off")
-        digests = {original.policy_digest()}
-        for mode in (None, "off", "manual", "biometric"):
-            config = self.put(f'{key}="{mode}"' if mode else "")
-            data = json.loads(self.cli("explain", "--json").stdout)
-            self.assertEqual(data["approval_mode"], mode or "off")
-            self.assertEqual(data["settings"][key]["source"], "project" if mode else "default")
-            digests.add(config.policy_digest())
-        self.assertEqual(len(digests), 4)
-        for value in ('"required"', "true", "[]"):
-            with self.assertRaises(ConfigError):
-                self.put(key + "=" + value)
-        self.put("")
-        with self.assertRaises(ConfigError):
-            resolve(self.root, {"governance": {"approval": {"mode": "manual"}}})
-
     def test_phase_history(self):
         (self.profiles / "base.toml").write_text(
             'governance.levels=["low"]\ngovernance.preflight.low=[]\ngovernance.postflight.low=["tests"]')
@@ -61,7 +42,7 @@ class Policy(Sandbox):
                 self.put(line)
 
     def test_project_only(self):
-        for setting in ['governance.mode="required"', 'governance.approval.mode="off"', 'session.limit_hours=24',
+        for setting in ['governance.mode="required"', 'session.limit_hours=24',
                         'tools.local_ui.provider="demo"']:
             (self.profiles / "x.toml").write_text(setting)
             with self.assertRaises(ConfigError):
