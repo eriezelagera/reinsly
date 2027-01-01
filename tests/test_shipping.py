@@ -137,17 +137,20 @@ class Shipping(Sandbox):
         api = gate.approvals
         self.select_mode("off")
         self.git("remote", "set-url", "origin", api.ORIGIN)
-        decisions, consumed = {}, set()
+        decisions, observed = {}, []
+        issued = int(time.time())
 
         def provider(binary, operation, context):
             request = context["request"]
+            observed.append(operation)
+            if operation == "tests":
+                return dict(operation="tests", snapshot=request, issued=issued)
+            if operation == "status":
+                return dict(operation="status", binding=gate.digest(context), committed=request["delivery"]["head"],
+                            pushed=request["delivery"]["head"])
             phase = request["phase"]
             if phase not in decisions or gate.digest(decisions[phase][0]) != gate.digest(context):
                 raise ValueError("No trusted evidence")
-            if operation.startswith("consume-"):
-                if operation in consumed:
-                    raise ValueError("replay")
-                consumed.add(operation)
             return dict(operation=operation, receipt=decisions[phase][1])
 
         def certify(phase):
@@ -179,9 +182,18 @@ class Shipping(Sandbox):
             self.check("preflight", **self.scope)
             (self.repo / "README.md").write_text("# Example\n")
             self.git("add", "README.md")
+            issued = int(time.time())
             with patch.object(gate, "run_suite") as suite:
                 self.check("test")
-                suite.assert_called_once()
+                suite.assert_not_called()
+                path, = self.folder.glob("*.tests.json")
+                actual = path.read_bytes()
+                fake = gate.read_proof(path)
+                fake["issued"] += 1
+                path.write_text(json.dumps(fake))
+                with self.assertRaisesRegex(ValueError, "test evidence"):
+                    self.check("test")
+                path.write_bytes(actual)
             args = dict(self.final, through="push", expected_old="0" * 64)
             with self.assertRaisesRegex(ValueError, "No trusted evidence"):
                 self.check("postflight", **args)
@@ -191,34 +203,24 @@ class Shipping(Sandbox):
                 with patch.dict(receipt, changed), self.assertRaises(ValueError):
                     self.check("postflight", **args)
             self.check("postflight", **args)
-            date = post["delivery"]["timestamp"] + " +0000"
-            with patch.dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date):
-                oid = self.git("commit-tree", post["tree"], "-p", self.base, "-m", self.subject)
+            # Neither public hooks nor a copied request can consume a grant.
+            for action in ("consume-commit", "consume-push"):
+                with self.assertRaisesRegex(ValueError, "broker"):
+                    api.verify(self.repo, self.folder, post, action)
             ref = "refs/heads/feat/example"
-            update = [f"{self.base} {oid} {ref}"]
-            os.environ["REINSLY_DELIVERY_REQUEST"] = gate.digest(post)
-            gate.pending_update(self.repo, update)
-            with self.assertRaisesRegex(ValueError, "replay"):
-                gate.pending_update(self.repo, update)
-            self.git("update-ref", ref, oid, self.base)
-            self.check("push")
-            def send(old):
-                with patch.object(gate, "protocol_lines", return_value=[f"{ref} {oid} {ref} {old}"]):
-                    self.check("pre-push", remote="origin", url=api.ORIGIN)
-            with self.assertRaisesRegex(ValueError, "remote revision"):
-                send(self.base)
-            send("0" * 64)
-            with self.assertRaisesRegex(ValueError, "replay"):
-                send("0" * 64)
-            self.assertEqual(consumed, {"consume-commit", "consume-push"})
-            touch.assert_not_called()
-            self.assertNotIn("reinsly.", self.git("config", "--local", "--name-only", "--list"))
-            # The push completed before its result was observed. Reconcile without another write.
-            with patch.dict(os.environ, {k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
-                            clear=True), patch.object(native_delivery, "remote", return_value=oid), \
-                    patch.object(native_delivery, "execute") as write, patch("builtins.print"):
+            head = post["delivery"]["head"]
+            with self.assertRaisesRegex(ValueError, "broker"):
+                gate.pending_update(self.repo, [f"{self.base} {head} {ref}"])
+            with self.assertRaisesRegex(ValueError, "broker"):
+                self.check("commit-msg", file=self.repo / "README.md")
+            with patch.object(native_delivery, "execute") as write, patch("builtins.print"):
                 native_delivery.resume(self.repo, gate.digest(post))
                 write.assert_not_called()
+            self.assertEqual(observed[-1], "status")
+            self.assertEqual(set(observed), {"verify", "tests", "status"})
+            self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+            touch.assert_not_called()
+            self.assertNotIn("reinsly.", self.git("config", "--local", "--name-only", "--list"))
             with patch.object(api.automated, "provider", return_value=None), self.assertRaises(ValueError):
                 self.check("push")
 

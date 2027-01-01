@@ -117,7 +117,7 @@ The default is `adaptive`. The `strict` profile sets it to `required`. To inspec
 
 This repository uses its own [project configuration](.reinsly/config.toml) to choose checks by risk. A documentation edit needs a scope check before work starts. Changes to the shipping rules also need an independent design review. Every delivery candidate requires the offline suite and an independent review of the exact change.
 
-See the [contributor shipping procedure](docs/shipping.md) before editing. Reinsly retains its existing operator or enrolled Touch ID gate until a protected evidence verifier passes a separate host trial. Installing either plugin in another project leaves that project's shipping rules unchanged.
+See the [contributor shipping procedure](docs/shipping.md) before editing. Reinsly retains its existing operator or enrolled Touch ID gate until the [protected evidence verifier](docs/protected-verifier.md) passes separate host and remote trials. Installing either plugin in another project leaves that project's shipping rules unchanged.
 
 ## Verify the checkout
 

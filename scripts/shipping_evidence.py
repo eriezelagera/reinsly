@@ -33,6 +33,8 @@ def provider(root):
 
 
 def invoke(binary, operation, context):
+    if operation not in {"verify", "tests", "status"}:
+        raise ValueError("Unsupported public verifier operation")
     try:
         response = subprocess.run(
             [str(binary), operation], input=json.dumps(context, sort_keys=True).encode(),
@@ -47,10 +49,10 @@ def invoke(binary, operation, context):
 def verify(binary, root, origin, request, operation):
     context = dict(version=1, project="reinsly", checkout=str(checkout_path(root)),
                    origin=origin, request=request)
+    if operation != "verify":
+        raise ValueError("Only the protected broker can consume permissions")
     through = request.get("delivery", {}).get("through", "postflight")
     actions = {"postflight": set(), "commit": {"commit"}, "push": {"commit", "push"}}[through]
-    if operation != "verify" and operation not in {"consume-" + name for name in actions}:
-        raise ValueError("Unsupported evidence operation")
     answer = invoke(binary, operation, context)
     if (not isinstance(answer, dict) or set(answer) != {"operation", "receipt"}
             or answer["operation"] != operation):
@@ -69,3 +71,27 @@ def verify(binary, root, origin, request, operation):
         if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value):
             raise ValueError("Invalid protected evidence digest")
     return receipt
+
+def lookup(root, origin, operation, request):
+    binary = provider(root)
+    if binary is None:
+        raise ValueError("Protected evidence verifier unavailable")
+    context = dict(version=1, project="reinsly", checkout=str(checkout_path(root)),
+                   origin=origin, request=request)
+    answer = invoke(binary, operation, context)
+    if not isinstance(answer, dict) or answer.pop("operation", None) != operation:
+        raise ValueError("Unexpected verifier operation")
+    if operation == "tests":
+        if (set(answer) != {"issued", "snapshot"} or type(answer["issued"]) is not int or
+                digest(answer["snapshot"]) != digest(request)):
+            raise ValueError("Invalid protected test evidence")
+    elif operation == "status":
+        head = request["delivery"]["head"]
+        expected = dict(binding=digest(context), committed=head)
+        if request["delivery"]["through"] == "push":
+            expected["pushed"] = head
+        if answer != expected:
+            raise ValueError("Protected delivery incomplete. Reconcile with the broker")
+    else:
+        raise ValueError("Unknown lookup")
+    return answer
