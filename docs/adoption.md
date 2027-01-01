@@ -2,11 +2,11 @@
 
 ## Verify a marketplace update
 
-For projects using both packages, run `reinsly verify-install` from the consumer root using installed Core’s [bin/reinsly](../plugins/reinsly/bin/reinsly) launcher. Use the launcher’s full path if it’s outside your shell’s search path. The command reads the Codex registration under `CODEX_HOME` (default `~/.codex`) and finds the Git marketplace snapshot or registered local Git checkout. It checks the first two comments in `.reinsly/config.toml` against the full revision and offline fingerprint, then compares both cached packages by version, file inventory, bytes and executable permissions. Verify active skills and hook ownership separately in a fresh session.
+Run `reinsly verify-install` from the consumer root using installed Core’s [bin/reinsly](../plugins/reinsly/bin/reinsly) launcher. By default projects with a `.reinsly/config.toml` follow the registered Git marketplace under `CODEX_HOME` (default `~/.codex`). Update the marketplace and both cached packages once for all such projects. Verification checks both packages against the clean marketplace by version, file inventory, bytes and executable permissions. Verify active skills and hook ownership separately in a fresh session.
 
 The report includes the verified revision and fingerprint. Verification rejects installed Python bytecode because the interpreter can load it even with bytecode writes disabled. A Git marketplace may have one untracked Codex installation receipt matching its source, configured ref and HEAD. Other working tree changes fail verification. If the host reports an absolute skill file path, pass `--skill-path /absolute/path/to/SKILL.md` to check it against the verified pair. A matching path cannot prove what an already running session loaded. Verify the actual skill read and first relevant action before claiming adoption.
 
-After an authorized marketplace upgrade, append `--candidate FULL_REVISION` with the independently reviewed full commit ID to print proposed comments. Compare the fingerprint with the reviewed offline result. Save the two lines together after project approval and rerun without the flag. The command never installs, grants trust or writes pins.
+To require a specific revision, append `--candidate FULL_REVISION` with the reviewed commit ID. Compare the fingerprint with the reviewed offline result and save both output comments at the top of the config after project approval. Rerun without the flag. Remove both comments to follow marketplace updates again. The command never installs, grants trust or writes pins.
 
 ## Transfer a shared route
 

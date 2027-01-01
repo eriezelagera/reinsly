@@ -18,7 +18,7 @@ def main(argv) -> int:
     parser.add_argument("--root", type=Path)
     parser.add_argument("--personal", type=Path)
     commands = parser.add_subparsers(dest="action", required=True)
-    install = commands.add_parser("verify-install", help="Check the marketplace and cached Core and Apple against the project pin")
+    install = commands.add_parser("verify-install", help="Check cached Core and Apple against the marketplace and any project pins")
     source = install.add_mutually_exclusive_group()
     source.add_argument("--skill-path", type=Path, help="Check an absolute SKILL.md path reported by the host")
     source.add_argument("--candidate", metavar="FULL_REVISION",
@@ -84,7 +84,7 @@ def main(argv) -> int:
             print("Cannot read the marketplace or cached plugin pair.", file=sys.stderr)
             return 1
         if args.candidate is None:
-            print("Verified project pin, marketplace and cached Core and Apple files")
+            print("Verified marketplace and cached Core and Apple files")
             if args.skill_path:
                 print("Supplied skill path matches the verified cache")
             print("Active session unverified. Check actual skill use in the host.")

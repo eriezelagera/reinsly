@@ -49,11 +49,18 @@ class Distribution(Sandbox):
         self.assertTrue(pins.startswith(f"# Git SHA-256 {head}\n# Offline SHA-256 "))
         self.assertFalse(config.exists())
         config.parent.mkdir()
-        config.write_text(pins + "schema_version = 1\n")
+        policy = "schema_version = 1\n"
+        for invalid in (pins.splitlines()[0] + "\n" + policy, "#offline sha256 bad\n" + policy,
+                        pins * 2 + policy, policy + pins):
+            config.write_text(invalid)
+            run(error="fingerprint")
+        config.write_text(pins + policy)
         report = run()
-        self.assertIn("Verified project pin", report)
+        self.assertIn("Verified marketplace", report)
         self.assertIn(pins, report)
         self.assertIn("session unverified", report)
+        config.write_text(policy)
+        self.assertIn(pins, run())
         skill = "skills/plan-implementation/SKILL.md"
         self.assertIn("Supplied skill path matches", run("--skill-path", launcher.parents[1] / skill))
         run("--skill-path", market / "plugins/reinsly" / skill, error="skill path")
@@ -92,6 +99,13 @@ class Distribution(Sandbox):
         run("--candidate", head, error="local changes")
         (market / "extra").unlink()
         receipt.unlink()
+        config.write_text(policy)
+        git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "marketplace update")
+        head = git("rev-parse", "HEAD")
+        pins = run("--candidate", head)
+        self.assertIn(pins, run())
+        self.assertEqual(config.read_text(), policy)
         market = market.rename(self.root / "local")
         registration.write_text(f'[marketplaces.reinsly]\nsource_type="local"\nsource={json.dumps(str(market))}\n')
         self.assertEqual(run("--candidate", head), pins)
@@ -99,7 +113,7 @@ class Distribution(Sandbox):
             manifest = cache / name / version / "plugin.json"
             before = manifest.stat().st_mode
             manifest.chmod(before ^ 0o100)
-            run("--candidate", head, error=name + " cache")
+            run(error=name + " cache")
             manifest.chmod(before)
         (market / "plugins/reinsly/plugin.json").write_text("{}")
         run("--candidate", head, error="local changes")

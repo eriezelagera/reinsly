@@ -1,4 +1,4 @@
-"""Offline verification of the pinned marketplace and versioned Codex plugin cache."""
+"""Offline verification of the marketplace and versioned Codex plugin cache."""
 import hashlib
 import json
 import os
@@ -102,10 +102,10 @@ def verify(project=None, candidate=None, skill_path=None):
         with ProjectFiles() as files:
             files.select(project or Path.cwd(), discover=project is None)
             if files.folder is None:
-                raise ValueError("Missing .reinsly/config.toml project pin")
+                raise ValueError("Missing .reinsly/config.toml")
             lines = files.text(files.folder, "config.toml").splitlines()
-        saved = [line for line in lines if line.lstrip().startswith(("# Git SHA-", "# Offline SHA-"))]
-        if lines[:2] != pins or saved != pins:
+        saved = [line for line in lines if re.match(r"^\s*#\s*(Git|Offline)[\s-]*SHA(?=[\s\d-]|$)", line, re.I)]
+        if saved and (lines[:2] != pins or saved != pins):
             raise ValueError("Project revision or offline fingerprint missing, ambiguous or mismatched")
 
     version = None
