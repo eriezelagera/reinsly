@@ -111,6 +111,43 @@ class Reader(unittest.TestCase):
         with self.assertRaises(ValueError):
             asc.report("builds", BUNDLE, self.pages.__getitem__)
 
+    def test_cloud_window_without_total(self):
+        product = dict(item("ciProducts", "p"), relationships=dict(app=link("apps", "101")))
+        self.pages["/v1/apps/101/ciProduct?include=app"] = dict(data=product)
+        route = "/v1/ciProducts/p/buildRuns?include=product&sort=-number&limit=50"
+        links = {"self": "https://api.appstoreconnect.apple.com" + route}
+        page = self.pages[route] = dict(links=links, meta=dict(paging=dict(limit=50)), included=[product])
+        for count in (0, 3, 50):
+            page["data"] = [
+                dict(item("ciBuildRuns", str(n), number=n, executionProgress="COMPLETE"),
+                     relationships=dict(product=link("ciProducts", "p")))
+                for n in range(count, 0, -1)
+            ]
+            result = asc.report("runs", BUNDLE, self.pages.__getitem__)
+            self.assertEqual(len(result["runs"]), count)
+            self.assertIs(result["more"], False)
+        for container, key in ((links, "next"), (page["meta"]["paging"], "nextCursor")):
+            container[key] = "opaque"
+            self.assertIs(asc.report("runs", BUNDLE, self.pages.__getitem__)["more"], True)
+            del container[key]
+
+    def test_cloud_paging_exception_is_bounded(self):
+        data = [item("ciBuildRuns", str(n)) for n in range(3)]
+        links = {"self": "https://api.appstoreconnect.apple.com/v1/ciProducts/p/buildRuns"}
+        for paging in ({}, {"limit": 2}, {"limit": 51}, {"limit": True}, {"limit": "3"},
+                       {"limit": 3, "total": None}, {"limit": 3, "total": 4},
+                       {"limit": 3, "total": 3, "nextCursor": "more"},
+                       {"limit": 3, "nextCursor": False}, {"limit": 3, "nextCursor": " "}):
+            with self.subTest(paging=paging), self.assertRaises(ValueError):
+                asc.rows(dict(data=data, links=links, meta=dict(paging=paging)), "ciBuildRuns", recent=True)
+        for bad in ({}, {"self": " "}, {"self": False}, dict(links, next=""), dict(links, prev="older")):
+            with self.subTest(links=bad), self.assertRaises(ValueError):
+                asc.rows(dict(data=data, links=bad, meta=dict(paging=dict(limit=50))), "ciBuildRuns", recent=True)
+        for kind in ("apps", "appStoreVersions", "builds"):
+            for paging in (dict(limit=50), dict(limit=50, total=1, nextCursor="more")):
+                with self.subTest(kind=kind, paging=paging), self.assertRaises(ValueError):
+                    asc.rows(dict(data=[item(kind, "1")], links=links, meta=dict(paging=paging)), kind)
+
     def test_cloud_binding(self):
         product = item("ciProducts", "p")
         product["relationships"] = dict(app=link("apps", "101"))

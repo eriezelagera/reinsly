@@ -155,19 +155,36 @@ def document(page):
     return page["data"]
 
 
+def has_more(page):
+    """Recognize either pagination signal without following service-provided URLs."""
+    paging = page.get("meta", {}).get("paging", {})
+    signals = (page.get("links", {}).get("next"), paging.get("nextCursor"))
+    for value in signals:
+        require(value is None or (isinstance(value, str) and value.strip()))
+    return any(signals)
+
+
 def rows(page, kind, recent=False):
     """Reject truncated inventories. Cloud runs are explicitly a recent window."""
     data = document(page)
-    next_link = page.get("links", {}).get("next")
+    require(not recent or kind == "ciBuildRuns")
     require(isinstance(data, list) and len(data) <= (50 if recent else 200))
-    require(page.get("links", {}).get("prev") is None)
-    require(next_link is None or (recent and isinstance(next_link, str) and next_link.strip()))
+    links = page.get("links", {})
+    require(links.get("prev") is None)
+    more = has_more(page)
+    require(recent or not more)
     paging = page.get("meta", {}).get("paging", {})
-    total = paging.get("total")
-    require(type(total) is int and total >= len(data))
-    require((total > len(data)) == (next_link is not None))
     if "limit" in paging:
-        require(type(paging["limit"]) is int and 0 < paging["limit"] and len(data) <= paging["limit"])
+        limit = paging["limit"]
+        require(type(limit) is int and limit > 0 and len(data) <= limit)
+        require(not recent or limit <= 50)
+    if "total" in paging:
+        total = paging["total"]
+        require(type(total) is int and total >= len(data))
+        require((total > len(data)) == more)
+    else:
+        # Xcode Cloud can return just the requested window and a self link.
+        require(recent and "limit" in paging and isinstance(links.get("self"), str) and links["self"].strip())
     require(len({identity(item, kind) for item in data}) == len(data))
     return data
 
@@ -253,7 +270,7 @@ def report(action, bundle, get):
         require(type(attrs["number"]) is int and attrs["number"] > 0)
         require(not recent or attrs["number"] < recent[-1]["number"])
         recent.append(dict(fields(row, "executionProgress"), number=attrs["number"]))
-    return dict(runs=recent, more=bool(page.get("links", {}).get("next")))
+    return dict(runs=recent, more=has_more(page))
 
 
 def main():
