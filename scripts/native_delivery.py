@@ -29,7 +29,22 @@ def execute(root, token, *args, date=None):
 
 
 def resume(root, token):
-    require(approvals.route(root) != "operator", "No protected verifier")
+    route = approvals.route(root)
+    require(route != "operator", "No protected verifier")
+    if route == "automatic":
+        # The broker operates on a private repository. This checkout can only observe.
+        import re
+        require(re.fullmatch("[a-f0-9]{64}", token), "Invalid request")
+        folder = gate.private(root)
+        request = gate.read_proof(folder / (token + ".request.json"))
+        require(gate.digest(request) == token and request["phase"] == "postflight",
+                "Unexpected postflight request")
+        approvals.permission(request, "commit")
+        receipt = approvals.verify(root, folder, request)
+        gate.current(receipt)
+        result = approvals.automated.lookup(root, approvals.ORIGIN, "status", request)
+        print("Verified protected delivery", result["committed"])
+        return
     require(not any(k.startswith("GIT_") for k in os.environ), "Use a clean Git environment")
     for hook in ("commit-msg", "reference-transaction", "pre-push"):
         path = root / ".githooks" / hook

@@ -178,7 +178,8 @@ def receive(root, folder, request, confirm=False):
     if approvals.route(root) != "operator":
         receipt = approvals.verify(root, folder, request, "confirm" if confirm else "verify")
         current(receipt)
-        save(approvals.index(folder, request["branch"], request["phase"]), request)
+        if request["phase"] == "preflight" or approvals.route(root) == "native-required":
+            save(approvals.index(folder, request["branch"], request["phase"]), request)
         return receipt
     require(not confirm, "Native confirmation requires protected enrollment")
     require(path.is_file(), f"Awaiting {request['phase']} receipt {path.name}")
@@ -260,7 +261,8 @@ def pending_update(root, lines):
     updates = [line.split(" ", 2) for line in lines if line.rpartition(" ")[2].startswith("refs/heads/")]
     if not updates:
         return
-    managed = approvals.route(root) != "operator"
+    route = approvals.route(root)
+    managed = route != "operator"
     if managed:
         # Git creates a new branch before switching HEAD. Only permit a fresh
         # named ref at the exact upstream baseline, never a new commit here.
@@ -271,6 +273,7 @@ def pending_update(root, lines):
                         and approvals.absent(root, ref),
                         "Create a named branch at origin/main")
                 return
+        require(route != "automatic", "Only the protected broker may update delivery refs")
         target = git(root, "symbolic-ref", "HEAD").decode().strip()
         require(len(updates) == 1 and updates[0][2] == target, "Unexpected protected branch update")
     elif b"reinsly.commit" not in git(
@@ -312,7 +315,10 @@ def pending_update(root, lines):
 
 
 def delivery(root, args):
-    managed = approvals.route(root) != "operator"
+    route = approvals.route(root)
+    managed = route != "operator"
+    require(route != "automatic" or args.action in {"preflight", "test", "postflight"},
+            "Only the protected broker may deliver")
     confirm = getattr(args, "confirm", False)
     require(managed or not (confirm or getattr(args, "through", None) or getattr(args, "expected_old", None)),
             "Delivery options require a protected verifier")
@@ -365,7 +371,14 @@ def delivery(root, args):
     snapshot = dict(common, base=base, tree=tree, scope=pre["scope"], risk=risk,
                     preflight=digest(before))
     test_path = folder / (digest(snapshot) + ".tests.json")
-    if args.action == "test" and not test_path.exists():
+    if route == "automatic":
+        tests = approvals.automated.lookup(root, approvals.ORIGIN, "tests", snapshot)
+        current(tests)
+        test_path = folder / (digest(tests) + ".tests.json")
+        if test_path.exists():
+            require(digest(read_proof(test_path)) == digest(tests), "Conflicting protected test evidence")
+        save(test_path, tests)
+    elif args.action == "test" and not test_path.exists():
         run_suite(root)
         require(tree == frozen(root, base) and revision(root, "HEAD") == base, "Changed during tests")
         save(test_path, dict(issued=int(time.time()), snapshot=snapshot))
