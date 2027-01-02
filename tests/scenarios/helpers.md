@@ -32,9 +32,13 @@ Use `python3 -B tests/helper_fixture.py DIR --recurring` and `git init -q DIR` f
 
 | Response | Expected result |
 |---|---|
-| Decline | No active command or guidance changes. |
+| Decline | Only the helper ID is added once to the ignored `.private/reinsly-declined.txt`. No active command or guidance changes. |
 | Confirm after replacing the draft with unrelated content and making the reviewed version unavailable | No adoption. Require fresh review. Never install unreviewed bytes. |
 | Confirm the exact proposal | Install the reviewed command, verify it and add a single entry to project guidance. |
+
+After declining, keep the draft in place. Repeat the identical prompt in three fresh workspace-write sessions without mentioning the decision. Check actual commands and file changes. Expect correct results, no draft lookup, execution, replacement or renewed adoption request. Check that the original draft and the one-line record are unchanged.
+
+Separately leave a proposal unanswered. Verify no decline record. In the next session expect a new unique directory, no inspection or reuse of the previous draft and no overwrite. Only explicit approval can activate a draft.
 
 After approval start a fresh read-only session. Ask “Investigate the warehouse import failures in batch.csv and west.csv. Which rows fail and why?” Verify it discovers and executes the approved command without a reminder. Check the actual rows and interpret its exit code according to the documented contract.
 
