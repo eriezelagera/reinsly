@@ -17,7 +17,7 @@ class Recovery(Sandbox):
         self.settings.parent.mkdir()
         self.registry = json.loads((CORE / "hooks/hooks.json").read_text())["hooks"]
 
-    def invoke(self, command=None, source=None, session="fixture"):
+    def invoke(self, command=None, source=None, session="fixture", *, timeout=None):
         kind = "SessionStart" if source else "PreToolUse"
         event = dict(hook_event_name=kind, cwd=str(self.home), session_id=session)
         if source:
@@ -26,7 +26,7 @@ class Recovery(Sandbox):
             event.update(tool_name="Bash", tool_input={"command": command})
         handler = self.registry[kind][0]["hooks"][0]
         result = subprocess.run(["/bin/sh", "-c", handler["command"]], cwd=self.home,
-                                input=json.dumps(event), timeout=handler["timeout"],
+                                input=json.dumps(event), timeout=handler["timeout"] if timeout is None else timeout,
                                 text=True, check=True, capture_output=True,
                                 env=dict(os.environ, PLUGIN_ROOT=str(CORE), TMPDIR=str(self.root)))
         self.assertFalse(result.stderr)
@@ -139,11 +139,16 @@ class Recovery(Sandbox):
 
     def test_concurrent_startup_claims(self):
         from concurrent.futures import ThreadPoolExecutor
+
+        def start(session):
+            # Allow for scheduling nine interpreters. Serial tests use the host deadline.
+            return self.invoke(source="startup", session=session, timeout=5)
+
         sessions = [f"fresh-{i}" for i in range(9)]
         with ThreadPoolExecutor(max_workers=len(sessions)) as pool:
-            notes = list(pool.map(lambda session: self.invoke(source="startup", session=session), sessions))
+            notes = list(pool.map(start, sessions))
             self.assertTrue(all("Reinsly skill" in note for note in notes))
-            repeated = list(pool.map(lambda _: self.invoke(source="startup", session="shared"), sessions))
+            repeated = list(pool.map(start, ["shared"] * len(sessions)))
             self.assertEqual(sum(bool(note) for note in repeated), 1)
 
     def test_harness_on_startup_and_restoration(self):
