@@ -108,6 +108,21 @@ class SharedHooks(Sandbox):
         self.assertNotIn("checkpoint", resume)
         self.assertFalse(self.event("SessionStart", source="clear"))
 
+    def test_harness_filters_advice_without_disabling_guards(self):
+        settings = ('hooks.routing.shell=true\nhooks.post_tool_use=true\n'
+                    'hooks.session.presence=true\ntools.shell.provider="rtk"\n'
+                    'hooks.guards.subagents="block"\n')
+        for switch in ('harness.exclude=["rtk"]', "harness.enabled=false"):
+            self.configure(settings + switch)
+            note = self.event("SessionStart", source="startup")["hookSpecificOutput"]["additionalContext"]
+            self.assertNotIn("CLI presence", note)
+            self.assertIn("Skip optional" if "false" in switch else "rtk", note)
+            self.assertFalse(self.shell("git status"))
+            self.assertFalse(self.event("PostToolUse", tool_input={"command": "rtk git status"},
+                                        tool_response={"exit_code": 127}))
+            denied = self.event(tool="Agent", permission_mode="bypassPermissions")
+            self.assertEqual(denied["hookSpecificOutput"]["permissionDecision"], "deny")
+
     def test_guard_modes_and_near_misses(self):
         self.configure('hooks.guards={branches="block",subagents="block",pr_titles="warn"}\n'
                        'hooks.protected_branches=["main"]')

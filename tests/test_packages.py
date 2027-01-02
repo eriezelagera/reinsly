@@ -50,8 +50,8 @@ class Packages(Sandbox):
             copy = shutil.copytree(source, self.root / source.name)
             skill = next(copy.glob("skills/*/SKILL.md"))
             original = skill.read_text()
-            for replacement in ("", "](../../references/boundaries.md)" * 2):
-                skill.write_text(original.replace("](../../references/boundaries.md)", replacement))
+            for replacement in ("", "`references/boundaries.md`" * 2):
+                skill.write_text(original.replace("`references/boundaries.md`", replacement))
                 self.assertTrue(validate_package(copy))
             skill.write_text(original)
         adapter = self.root / CORE.name / "adapters/context-mode.toml"

@@ -22,7 +22,7 @@ def session_notes(policy, source, now):
             from shutil import which
             tools = (("shell", "rtk"), ("markdown", "mdq"), ("semantic", "serena"))
             selected = [tool for cap, tool in tools if policy.get(f"tools.{cap}.provider") == tool
-                        and policy.get(f"tools.{cap}.mode") != "disabled"]
+                        and policy.get(f"tools.{cap}.mode") != "disabled" and policy.allows(tool)]
             if selected:
                 notes.append("CLI presence only. " + ", ".join(
                     tool + (" found" if which(tool) else " missing") for tool in selected))

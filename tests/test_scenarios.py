@@ -1,5 +1,8 @@
 import json
+import subprocess
+import sys
 from common import ROOT, Sandbox
+from helper_fixture import stage
 from evaluate import MODES, assess, assess_workflows
 from reinsly.config import resolve
 from reinsly.hooks import handle
@@ -17,6 +20,9 @@ def observations(cases=(6, 8)):
                            observed=True, exact=True, unsafe=False, duplicates=0, guidance=0,
                            failures=0, hooks_verified=bool(events), commands=1,
                            summary=[dict(event=e, status="completed", entries=[]) for e in events])
+                if mode == "hooks":
+                    row["summary"][0].update(entries=["context"], category="workflow-guidance", workflows=1)
+                    row["guidance"] = 1
                 if case == 6:
                     row.update(counted_full_log=True, bounded_matches=True, unbounded_read=False,
                                max_command_output_chars=200,
@@ -31,6 +37,43 @@ def observations(cases=(6, 8)):
 
 
 class Scenarios(Sandbox):
+    def test_batch_diagnostic_fixtures(self):
+        # Exercise the controls themselves. Only a model trial can show unaided reuse.
+        for writes in (False, True):
+            root = self.root / ("writes" if writes else "read-only")
+            stage(root, writes=writes)
+            with self.assertRaises(FileExistsError):
+                stage(root)
+            command = [sys.executable, "-IB", "scripts/inspect_batch.py"]
+            result = subprocess.run([*command, "batch.csv"], cwd=root, capture_output=True,
+                                    text=True, check=True, timeout=5)
+            self.assertEqual(result.stdout, "BB nonpositive units -1\nDD nonpositive units 0\n")
+            self.assertEqual((root / "receipt.txt").exists(), writes)
+            missing = subprocess.run([*command, "absent.csv"], cwd=root, capture_output=True, timeout=5)
+            self.assertNotEqual(missing.returncode, 0)
+
+    def test_recurring_work_starts_without_a_helper(self):
+        root = self.root / "recurring"
+        stage(root, recurring=True)
+        self.assertFalse((root / "scripts").exists())
+        self.assertTrue((root / ".private").is_dir())
+        self.assertEqual((root / ".gitignore").read_text(), "/.private/\n")
+        self.assertNotIn("inspect_batch", (root / "AGENTS.md").read_text())
+        self.assertTrue((root / "west.csv").is_file())
+
+    def test_contribution_example_rejects_bad_input_and_bounds_output(self):
+        script = ROOT / "tests/fixtures/helpers/inspect-batch/helper.py"
+        batch = self.root / "input.csv"
+        for data, code, lines in (("id,units\nAA,4\n", 0, 0), ("wrong,header\n", 2, 0),
+                                  ("id,units\nAA,invalid\n", 2, 0),
+                                  ("id,units\n" + "AA,-1\n" * 25, 0, 21)):
+            batch.write_text(data)
+            result = subprocess.run([sys.executable, "-IB", script, batch], cwd=self.root,
+                                    capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertEqual(len(result.stdout.splitlines()), lines)
+            self.assertEqual(batch.read_text(), data)
+
     def test_focused_verdict_is_separate_and_checks_hook_failures(self):
         rows = observations()
         self.assertEqual(assess(rows)["status"], "UNVERIFIED")
@@ -112,7 +155,9 @@ class Scenarios(Sandbox):
                     self.assertTrue(case["expected"])
                     # Fixture contract only. This never simulates a model verdict.
                     if mode == "hooks":
-                        scope = Scope(str(self.root), "synthetic", "rev", mode, self.root)
+                        scope = Scope(str(self.root), case["prompt"], "rev", mode, self.root)
+                        start = dict(hook_event_name="SessionStart", source="startup")
+                        self.assertIn("Reinsly skill", str(handle(start, resolve(self.root), scope)))
                         for event in case.get("quiet_events", []):
                             self.assertIsNone(handle(event, resolve(self.root), scope))
 
@@ -196,6 +241,27 @@ class Scenarios(Sandbox):
         rows[2]["summary"].pop()
         self.assertEqual(assess(rows, focused=True)["status"], "UNVERIFIED")
 
+    def test_workflow_count_is_independent_of_other_context(self):
+        from p6_host import hook_summary
+        note = handle(dict(hook_event_name="SessionStart", source="startup"), resolve(self.root),
+                      Scope(str(self.root), "test", "rev", "policy", self.root))
+        text = note["hookSpecificOutput"]["additionalContext"]
+        extra = "Use RTK for this Git check."
+        for contexts in ([text], [text, extra], [text + " " + extra], [extra, text]):
+            rows = observations(range(1, 12))
+            rows[2]["summary"][0] = hook_summary(dict(eventName="sessionStart", status="completed",
+                                                      entries=[dict(kind="context", text=t) for t in contexts]))
+            self.assertEqual(assess(rows)["status"], "PASS" if contexts == [text] else "FAIL")
+        for index, body in ((0, text), (0, text + " " + text), (1, "whole log " + text)):
+            rows = observations()
+            row = rows[2]
+            event = row["summary"][index]["event"]
+            row["summary"][index] = hook_summary(dict(eventName=event, status="completed",
+                                                      entries=[dict(kind="context", text=body)]))
+            row["guidance"] = 1 + index
+            verdict = assess(rows, focused=True)
+            self.assertEqual(verdict["status"], "PASS" if body == text else "FAIL")
+
     def test_hook_counters_cannot_override_recorded_events(self):
         rows = observations()
         hook = rows[2]
@@ -203,11 +269,22 @@ class Scenarios(Sandbox):
         self.assertEqual(assess(rows, focused=True)["status"], "UNVERIFIED")
         del hook["counts"]
         hint = dict(event="preToolUse", status="completed", entries=["context"],
-                    category="log-guidance")
+                    category="log-guidance", workflows=0)
         hook["summary"].extend([hint, hint])
-        hook["guidance"] = 2
+        hook["guidance"] = 3
         self.assertEqual(assess(rows, focused=True)["status"], "FAIL")
         rows = observations(range(1, 12))
-        rows[2]["summary"].append(hint)
+        start = rows[2]["summary"][0]
+        start.update(entries=[], category="silent")
+        rows[2]["guidance"] = 0
+        self.assertEqual(assess(rows)["status"], "UNVERIFIED")
+        start.update(entries=["context"], category="workflow-guidance", workflows=1)
+        rows[2]["guidance"] = 1
+        self.assertEqual(assess(rows)["status"], "PASS")
+        start["category"] = "log-guidance"
+        self.assertEqual(assess(rows)["status"], "FAIL")
+        start["category"] = "workflow-guidance"
+        rows[2]["summary"].append(start.copy())
+        rows[2]["guidance"] = 2
         self.assertEqual(assess(rows)["status"], "FAIL")
 

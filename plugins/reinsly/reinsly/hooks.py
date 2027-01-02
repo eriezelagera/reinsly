@@ -7,7 +7,7 @@ from pathlib import Path
 from . import PACKAGE
 from .config import resolve
 from .failures import classify, CODES
-from .state import Scope, cache_base, cache_directory, clear, cleanup, digest, update_state
+from .state import Scope, cache_base, clear, cleanup, digest, update_state
 
 EVENTS = {"SessionStart": "session_start", "PreToolUse": "pre_tool_use", "PostToolUse": "post_tool_use", "Stop": "stop"}
 RECOVERY = {
@@ -22,15 +22,16 @@ RECOVERY = {
 def route(policy, capability, provider, note, *, fallback, exact=True):
     setting = "tools." + capability
     mode = policy.get(setting + ".mode")
-    if (mode == "disabled" or policy.get(setting + ".provider", provider) != provider
-            or (mode != "required" and fallback in policy.get(setting + ".fallback", ()))):
+    if mode == "disabled" or not policy.allows(provider) or policy.get(setting + ".provider", provider) != provider:
+        return
+    if mode != "required" and policy.allows(fallback) and fallback in policy.get(setting + ".fallback", ()):
         return
     return capability, note, exact and mode == "required"
 
 
 def pre(event, policy, scope):
     tool = event.get("tool_name")
-    apple = (policy.version == 2 and policy.hook_setting("hooks.routing.apple")
+    apple = (policy.version == 2 and policy.hook_setting("hooks.routing.apple") and policy.allows("mobilebuildmcp")
              and policy.get("tools.apple_build.mode") in ("preferred", "required")
              and policy.get("tools.apple_build.provider") == "mobilebuildmcp")
     if apple and isinstance(tool, str):
@@ -53,16 +54,21 @@ def pre(event, policy, scope):
         if (policy.get("tools.apple_build.mode") == "required"
                 and policy.get("tools.apple_build.provider") == "mobilebuildmcp"):
             return "apple-route", "Use the required MobileBuildMCP route for this operation.", True
-        if apple and "xcodebuild" not in policy.get("tools.apple_build.fallback", []):
+        if apple and (not policy.allows("xcodebuild") or "xcodebuild" not in policy.get("tools.apple_build.fallback", [])):
             return "apple-route", "Prefer MobileBuildMCP. Verify any required CLI fallback.", False
     root = Path(scope.workspace).resolve()
     cwd = Path(event.get("cwd", root)).resolve()
     if ".log" in command and policy.hook_setting("hooks.routing.logs"):
         from .log_reads import large_log_read
         if large_log_read(command, root, cwd):
-            note = ("Read docs separately. Never cat the log. Count by type over the whole log "
-                    "(reinsly compare-log-errors or rg -c). Limit and redact matches. Delta = current - previous.")
-            if policy.get("tools.context.mode") != "disabled":
+            methods = {"compare-log-errors": "reinsly compare-log-errors", "rg": "rg -c"}
+            choices = " or ".join(command for name, command in methods.items() if policy.allows(name))
+            note = "Read docs separately. Never cat the log. Count by type over the whole log"
+            if choices:
+                note += f" ({choices})"
+            note += ". Limit and redact matches. Delta = current - previous."
+            if policy.get("tools.context.mode") != "disabled" and policy.allows(
+                    policy.get("tools.context.provider", "context-mode")):
                 note += " For complex cases check approved context tools first."
             return "large-log", note, False
     # Only simple, single-file commands. A line range alone cannot establish intent.
@@ -119,6 +125,24 @@ def failure(event):
             return match[1].replace("_", "-"), details.get("code")
 
 
+def workflow_note(policy):
+    note = ("For engineering tasks, follow project instructions. Before exploring, select the applicable "
+            "Reinsly skill from this session's enabled skills. Use skills.list then skills.read with the "
+            "listed package when available. Use only that installation for shared files and commands. "
+            "Never search plugin caches, even if the skill is missing. ")
+    if not policy.get("harness.enabled"):
+        return (note + "Harness disabled. Do not run or draft optional helper scripts, even documented "
+                "read-only diagnostics. Inspect inputs directly. Skip optional providers and use plain "
+                "shell commands from the start, without RTK, MDQ or Serena. Keep required checks.")
+    excluded = ", ".join(policy.get("harness.exclude"))
+    if len(excluded) > 256:
+        note += "Check harness.exclude in .reinsly/config.toml first and skip all listed IDs. "
+    elif excluded:
+        note += ("From the first command, skip these providers and helpers, including wrappers and drafts "
+                 f"(script names without extensions): {excluded}. ")
+    return note + "Check preferred tools and reuse suitable approved helpers within project permissions."
+
+
 def handle(event, policy, state):
     kind = event.get("hook_event_name")
     if not state or kind not in EVENTS or not policy.get("hooks." + EVENTS[kind]):
@@ -135,11 +159,11 @@ def handle(event, policy, state):
         if source == "clear":
             clear(state)
             return
-        notes = []
+        if source not in ("startup", "resume", "fork", "compact"):
+            return
+        notes = [workflow_note(policy)]
         if source == "startup":
             cleanup(state, now)
-            if policy.get("enforcement.tool_routing") in ("warn", "block"):
-                notes.append("Before exploring, select the applicable project skill and check the preferred tool for this task.")
             required = policy.get("policy.required_capabilities")
             if required:
                 notes.append("Verify required project routes before use: " + ", ".join(required) + ".")
@@ -147,13 +171,13 @@ def handle(event, policy, state):
               or (source in ("resume", "compact") and owner == "reinsly")):
             notes.append("Read this workspace's designated checkpoint before answering, even in read-only "
                          "mode. Recheck local policy and authorization before continuing.")
-        if source in ("startup", "resume", "fork", "compact") and policy.get("session.auto_title"):
+        if policy.get("session.auto_title") and policy.allows("session-title"):
             notes.append('Task titles enabled. On a new or changed primary task, run the bundled '
                          'reinsly session-title "Short task summary" once. Omit private details and skip side questions.')
-        if policy.version == 2 and source in ("startup", "fork", "resume", "compact"):
+        if policy.version == 2:
             from .guards import session_notes
             notes.extend(session_notes(policy, source, now))
-        if notes and not update_state(state, {"issued": [source]}, now, claim=True):
+        if not update_state(state, {"issued": [source]}, now, claim=True):
             notes.clear()
         if owner in ("auto", "reinsly") and source in ("startup", "resume", "compact"):
             from .session_limit import limit
@@ -198,7 +222,7 @@ def handle(event, policy, state):
             if not tool.startswith("mcp__"):
                 return
             provider = tool.split("__")[1].replace("_", "-")
-            if provider in CODES:
+            if provider in CODES and policy.allows(provider):
                 cap, codes = CODES[provider]
                 if policy.get(f"tools.{cap}.provider", provider) != provider:
                     return
@@ -206,7 +230,7 @@ def handle(event, policy, state):
             return
         provider, code = failure(event) or (None, None)
         cap = classify({"provider": provider, "code": code})
-        if not cap or policy.get(f"tools.{cap}.mode") == "disabled":
+        if not cap or not policy.allows(provider) or policy.get(f"tools.{cap}.mode") == "disabled":
             return
         if policy.get(f"tools.{cap}.provider", provider) != provider:
             return
@@ -248,14 +272,6 @@ def dispatch(event):
 
 def dispatch_resolved(event, config):
     root, session = config.root, event["session_id"]
-    if event.get("hook_event_name") == "SessionStart" and event.get("source") == "startup":
-        if not config.get("hooks.session_start"):
-            return
-        # No notes and no existing cache to sweep. Avoid hashing Git and policy
-        # state and creating a directory and lock for an otherwise idle session.
-        if (config.get("enforcement.tool_routing") == "guide"
-                and not config.get("session.auto_title") and not config.get("policy.required_capabilities")
-                and not any(config.get("hooks.session." + k) for k in ("presence", "freshness", "slice"))
-                and not cache_directory(cache_base()).exists()):
-            return
+    if event.get("hook_event_name") == "SessionStart" and not config.get("hooks.session_start"):
+        return
     return handle(event, config, session_scope(root, session, config))

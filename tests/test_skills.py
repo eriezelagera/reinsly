@@ -73,19 +73,33 @@ class Workflows(Sandbox):
         delivery = CORE / "skills/prepare-delivery/SKILL.md"
         for path in (ROOT / "AGENTS.md", CORE / "skills/implement-change/SKILL.md", delivery):
             self.assertIn("references/git-naming.md", path.read_text())
-        self.assertEqual(delivery.read_text().count("](../../bin/reinsly)"), 1)
+        self.assertEqual(delivery.read_text().count("`bin/reinsly`"), 1)
 
     def test_coverage(self):
         self.assertEqual({p.parent.name for p in CORE.glob("skills/*/SKILL.md")},
                          {"plan-implementation", "implement-change", "investigate-bug",
                           "review-code", "validate-change", "prepare-delivery",
-                          "compare-log-errors", "resume-project-work"})
+                          "compare-log-errors", "resume-project-work", "persist-helper"})
+
+    def test_helper_inventory_is_exact(self):
+        copy = shutil.copytree(CORE, self.root / "core")
+        self.assertFalse(validate_package(copy))
+        extra = copy / "skills/extra"
+        extra.mkdir()
+        self.assertTrue(validate_package(copy))
+        extra.rmdir()
+        helper = copy / "skills/persist-helper"
+        (helper / "SKILL.md").write_text("invalid")
+        self.assertTrue(validate_package(copy))
+        helper.rename(copy / "missing")
+        self.assertTrue(validate_package(copy))
 
     def test_metadata_and_links(self):
         copy = shutil.copytree(CORE, self.root / "core")
         path = copy / "skills/review-code/SKILL.md"
         original = path.read_text()
-        for invalid in ("", "duplicate", "[dead](absent.md)"):
+        for invalid in ("", "duplicate", "[dead](absent.md)", "[outside](../../references/boundaries.md)",
+                        "`references/missing.md`", "`references/../plugin.json`"):
             path.write_text((copy / "skills/validate-change/SKILL.md").read_text()
                             if invalid == "duplicate" else original + invalid if invalid else "")
             self.assertTrue(validate_package(copy))

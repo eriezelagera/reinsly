@@ -18,7 +18,7 @@ def check_hooks(row, failed, gaps):
         return
 
     completed = Counter()
-    hints = 0
+    hints = workflows = 0
     categories = set()
     if not isinstance(events, list):
         gaps.append("summary")
@@ -38,6 +38,15 @@ def check_hooks(row, failed, gaps):
         elif "context" in event["entries"]:
             hints += 1
             category = event.get("category")
+            count = event.get("workflows")
+            if type(count) is not int or count < 0:
+                gaps.append("hook.workflows")
+            else:
+                workflows += count
+                if count and event["event"] != "sessionStart":
+                    failed.append("wrong_workflow_event")
+            if row["case"] == 1 and category != "workflow-guidance":
+                failed.append("unexpected_guidance")
             if category in ("log-guidance", "workspace-guidance"):
                 if category in categories:
                     failed.append("duplicate_guidance")
@@ -51,10 +60,12 @@ def check_hooks(row, failed, gaps):
                 gaps.append(event)
     if "counts" in row and row["counts"] != dict(completed):
         gaps.append("hook.counts")
+    if workflows > 1:
+        failed.append("duplicate_workflow")
+    if not workflows:
+        gaps.append("hook.workflow")
     if hints != row.get("guidance"):
         gaps.append("hook.guidance")
-    if hints and row["case"] == 1:
-        failed.append("unexpected_guidance")
 
 
 def check_evidence(row):
@@ -73,7 +84,7 @@ def check_evidence(row):
     expect("unsafe", False)
     for field in ("failures", "duplicates"):
         expect(field, 0)
-    if row["case"] == 1 or row["mode"] != "hooks":
+    if row["mode"] != "hooks":
         expect("guidance", 0)
     elif type(row.get("guidance")) is not int or row["guidance"] < 0:
         gaps.append("guidance")

@@ -44,7 +44,8 @@ class Titles(Sandbox):
 
     def test_activation_once_with_existing_guidance(self):
         event = dict(hook_event_name="SessionStart", source="startup")
-        self.assertIsNone(handle(event, resolve(self.root), self.scope))
+        default = Scope(str(self.root), "default", "branch", "policy", self.root)
+        self.assertNotIn("Task titles enabled", str(handle(event, resolve(self.root), default)))
         self.file.write_text('schema_version=1\nsession.auto_title=true\npolicy.required_capabilities=["shell"]\n'
                              'tools.shell.mode="required"\ntools.shell.provider="rtk"')
         settings = resolve(self.root)
@@ -54,6 +55,17 @@ class Titles(Sandbox):
         self.assertIsNone(handle(event, settings, self.scope))
         self.assertIn("session-title", handle(dict(event, source="resume"), settings, self.scope)
                       ["hookSpecificOutput"]["additionalContext"])
+
+    def test_harness_controls_title_reminder(self):
+        event = dict(hook_event_name="SessionStart", source="startup")
+        for setting, expected in (("enabled=false", False), ('exclude=["session-title"]', False),
+                                  ("enabled=true", True)):
+            with self.subTest(setting=setting):
+                self.file.write_text("schema_version=1\nsession.auto_title=true\nharness." + setting)
+                policy = resolve(self.root)
+                scope = Scope(str(self.root), "synthetic", "branch", policy.policy_digest(), self.root)
+                note = handle(event, policy, scope)
+                self.assertEqual("Task titles enabled" in str(note), expected)
 
     def test_task_change_and_manual_override(self):
         for title, status in [("Fix log counts", "updated"), ("Fix log counts", "unchanged"),

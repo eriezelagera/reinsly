@@ -12,13 +12,23 @@ Never over-engineer. Use the simplest approach that meets the request and existi
 
 Work in the repository that owns the requested behavior. Expand scope only for a stated requirement or a verified dependency. Preserve existing edits, user data, compatibility and offline safeguards. Check the requested outcome where it must work before claiming completion.
 
-Choose the route by intent before the first lookup. Project policy controls. Where available, use Serena for symbols after confirming its project, MDQ for named Markdown sections and RTK for supported shell commands. Literal search and exact line inspection remain useful for their own purposes. If the preferred tool cannot answer, explain the gap briefly and use only an allowed fallback. Stop if a required route has no permitted alternative.
+Before selecting any provider or helper, check the project's `.reinsly/config.toml` via `explain` when present. Under `[harness]`, `enabled=false` skips all optional providers and helpers, including drafting. Otherwise skip IDs in `exclude` for discovery, use and creation. Match the provider ID, script filename without its extension, contributed folder name or bundled subcommand. Never rename a tool to bypass an exclusion. Preserve mandatory checks and stop on conflicting rules.
+
+Choose the route by intent before the first lookup. Where allowed and available, use Serena for symbols after confirming its project, MDQ for named Markdown sections and RTK for supported shell commands. Literal search and exact line inspection remain useful for their own purposes. If the preferred tool cannot answer, explain the gap briefly and use only an allowed fallback. Stop if a required route has no permitted alternative.
 
 Bound output and reuse verified evidence. Index only when reuse justifies it. Sanitize first, isolate session and source, and verify against the original. Never substitute a different provider for private evidence.
 
 Avoid repeated prompts and retry loops. Start a long task once and monitor it with a read-only check, deadline and terminal states. Diagnose stalled work before changing approach. Reconcile uncertain writes before any retry.
 
-Prefer existing commands and scripts. Keep one-off checks simple. Before rewriting nontrivial inline code for a recurring task, extract it into one parameterized script in the approved tools location for the project or shared workflow. Keep credentials separate.
+## Reusable helpers
+
+If `harness.enabled=false`, skip this section. Do not run or draft optional scripts, including documented read-only diagnostics. Inspect inputs directly and keep mandatory checks. Otherwise apply the steps below only to helpers allowed by `harness.exclude`.
+
+Before composing a nontrivial command or script, check project instructions, documented tasks and relevant scripts by purpose, then applicable shared guidance. Skip drafts and templates. Reuse a match after checking its source, scope, arguments and effects against current permissions. Keep simple one-offs inline.
+
+Notice repeated requests or command sequences even with different inputs. If a reusable script would save meaningful time, context or mistakes, follow the [helper convention](persisted-helpers.md) without waiting for a skill request. Announce the benefit and privately draft and test the script within scope. Finish the task, then ask whether to adopt that draft and its usage entry. Only after explicit confirmation install it and teach the repository when to reuse it. In planning or read-only work only recommend changes.
+
+## Resource cleanup
 
 Give each run its own temporary directory. Use the project’s approved owner to reserve resources before creation, bind exact identities and track consumers. Keep reusable scripts, requested outputs, release and recovery evidence and existing edits. Separate protected outputs from scratch at creation.
 

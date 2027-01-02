@@ -8,7 +8,7 @@ NAMES = ("reinsly", "reinsly-apple")
 SKILLS = {
     "reinsly": {"plan-implementation", "implement-change", "investigate-bug",
                 "review-code", "validate-change", "prepare-delivery",
-                "compare-log-errors", "resume-project-work"},
+                "compare-log-errors", "resume-project-work", "persist-helper"},
     "reinsly-apple": {"build-apple-app", "run-apple-tests", "debug-apple-runtime",
                       "review-swift-code", "validate-apple-platforms", "prepare-apple-release"},
 }
@@ -55,11 +55,13 @@ def check_skills(root, name):
         match = re.match(r"---\nname: ([a-z0-9-]+)\ndescription: (\S[^\n]+)\n---\n", content)
         if not match or match[1] != folder.name:
             raise ValueError("Invalid skill")
-        if content.count("](../../references/boundaries.md)") != 1:
+        if content.count("`references/boundaries.md`") != 1:
             raise ValueError("Expected a single shared boundaries reference")
         for link in re.findall(r"\]\(([^)]+)\)", content):
-            relative = (folder / link).resolve().relative_to(root.resolve())
-            if not contained(root, relative).is_file():
+            if not contained(folder, link).is_file():
+                raise ValueError("Broken skill link")
+        for resource in re.findall(r"`((?:references|bin)/[^`]+)`", content):
+            if not contained(root, resource).is_file():
                 raise ValueError("Broken reference")
 
 

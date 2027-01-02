@@ -26,6 +26,23 @@ class Routes(Sandbox):
         route = select("semantic", self.policy(), {"serena": Observation("operational")})
         self.assertEqual(route.provider, "serena")
 
+    def test_harness_filters_primary_fallback_and_local_inventory(self):
+        policy = self.policy('harness.exclude=["serena","ast-grep","team-linter"]\n'
+                             'tools.semantic.fallback=["ast-grep","text-search"]\n'
+                             'tools.local_lint={mode="auto",provider="team-linter",operations=["lint"]}')
+        obs = {name: Observation("available", ("lint",))
+               for name in ("serena", "ast-grep", "text-search", "team-linter")}
+        route = select("semantic", policy, obs)
+        self.assertEqual((route.provider, route.alternatives), ("text-search", ("text-search",)))
+        report = diagnose("local_lint", obs, config=policy)
+        self.assertEqual(report["status"], "SKIPPED")
+        self.assertEqual(report["checks"][0]["source"], "policy")
+        off = self.policy("harness.enabled=false")
+        for cap in off.capabilities:
+            self.assertEqual(select(cap, off, obs).status, "skipped")
+        disabled = self.policy('harness.enabled=true\ntools.semantic.mode="disabled"')
+        self.assertEqual(select("semantic", disabled, obs).status, "skipped")
+
     def test_required_operations_across_consumers(self):
         contracts = {
             "apple_build": ("mobilebuildmcp", ("session_show_defaults",)),

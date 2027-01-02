@@ -79,8 +79,12 @@ def select(capability, policy, observations) -> Route:
     if mode == "disabled":
         return Route(None, "skipped", (), "Disabled by policy")
     primary = policy.get(key + "provider", spec["provider"])
-    alternatives = () if mode == "required" else tuple(policy.get(key + "fallback", ()))
-    for provider in (primary, *alternatives):
+    alternatives = () if mode == "required" else tuple(
+        name for name in policy.get(key + "fallback", ()) if policy.allows(name))
+    candidates = (primary, *alternatives) if policy.allows(primary) else alternatives
+    if not candidates:
+        return Route(None, "skipped", (), "Disabled by harness settings")
+    for provider in candidates:
         obs = observation_for(observations, provider)
         if obs.status not in ("available", "operational"):
             continue

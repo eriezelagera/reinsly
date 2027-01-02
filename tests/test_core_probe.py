@@ -74,7 +74,7 @@ class CoreProbe(Sandbox):
         names = " ".join(descriptions)
         visible = " ".join(f"{name} {text}" for name, text in descriptions.items())
         self.assertEqual(core_probe.visible_descriptions(names, descriptions), 0)
-        self.assertEqual(core_probe.visible_descriptions(visible, descriptions), 8)
+        self.assertEqual(core_probe.visible_descriptions(visible, descriptions), len(descriptions))
         label, text = next(iter(descriptions.items()))
         for invalid in (visible.replace(text, ""), visible.replace(label, "other:"),
                         visible + " " + text, names + " " + text):
@@ -150,14 +150,16 @@ class CoreProbe(Sandbox):
         with patch("core_probe.offline_cli", side_effect=fake), patch("core_probe.standalone_health", return_value={}):
             report = core_probe.probe(self.root)
         self.assertEqual(calls, ["market", "install", "remove", "cleanup"])
-        self.assertEqual(report["discovery"], dict(baseline=0, enabled=8, override=8,
-                                                   saved_disabled=0, restored=8, removed=0))
+        core = len(core_probe.descriptions())
+        local = len(core_probe.LOCAL_SKILLS)
+        self.assertEqual(report["discovery"], dict(baseline=0, enabled=core, override=core,
+                                                   saved_disabled=0, restored=core, removed=0))
         self.assertEqual(report["routing"], "unverified")
         self.assertEqual(set(fixtures), {core_probe.INSTRUCTION, core_probe.SCOPED})
         self.assertEqual(fixtures[core_probe.INSTRUCTION], fixtures[core_probe.SCOPED])
         self.assertEqual(len(fixtures[core_probe.SCOPED]), 2)
-        for case, count in {"core": 8, "broad": 10, "scoped": 10, "disabled_broad": 2,
-                            "disabled_scoped": 2}.items():
+        for case, count in {"core": core, "broad": core + local, "scoped": core + local,
+                            "disabled_broad": local, "disabled_scoped": local}.items():
             self.assertEqual(report["descriptions"][case], {"default": 0, "requested": count})
         self.assertFalse(list(self.root.iterdir()))
 

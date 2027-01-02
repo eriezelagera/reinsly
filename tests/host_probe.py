@@ -63,7 +63,10 @@ def benchmark(core, cwd, samples=100):
             start = time.monotonic()
             output = run(["/bin/sh", "-c", command], cwd, env, payload)
             elapsed.append(round(1000 * (time.monotonic() - start), 2))
-            if output.strip():
+            if kind == "SessionStart" and len(elapsed) == 1:
+                if "Reinsly skill" not in json.loads(output)["hookSpecificOutput"]["additionalContext"]:
+                    raise RuntimeError("Missing startup guidance")
+            elif output.strip():
                 raise RuntimeError("Unexpected guidance on ordinary event")
         timings[kind] = dict(warm_samples=samples, cold_ms=elapsed[0],
                              p95_ms=sorted(elapsed[1:])[math.ceil(samples * .95)-1])

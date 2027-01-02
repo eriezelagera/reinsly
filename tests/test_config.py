@@ -12,6 +12,54 @@ class Settings(Sandbox):
         (self.dir / "profiles").mkdir(parents=True)
         self.file = self.dir / "config.toml"
 
+    def test_harness_project_switch(self):
+        for version in (1, 2):
+            header = f"schema_version={version}\n"
+            self.file.write_text(header)
+            original = resolve(self.root)
+            self.assertTrue(original.allows("inspect_batch"))
+            self.file.write_text(header + "harness.enabled=true\nharness.exclude=[]")
+            self.assertEqual(resolve(self.root).policy_digest(), original.policy_digest())
+            self.file.write_text(header + 'harness.exclude=["inspect_batch","mdq"]')
+            config = resolve(self.root)
+            self.assertFalse(config.allows("inspect_batch"))
+            self.assertTrue(config.allows("inspect_batch_extra"))
+            self.assertNotEqual(config.policy_digest(), original.policy_digest())
+            self.file.write_text(header + "harness.enabled=false")
+            self.assertFalse(resolve(self.root).allows("rtk"))
+            self.assertNotEqual(resolve(self.root).policy_digest(), original.policy_digest())
+
+    def test_adopted_script_stems_must_be_excludable(self):
+        for filename in ("check_build.py", "check-build.py", "a" * 64 + ".py",
+                         "checkBuild.py", "check.build.py", "a" * 65 + ".py"):
+            stem = (self.root / filename).stem
+            self.file.write_text(f'schema_version=1\nharness.exclude=["{stem}"]')
+            with self.subTest(filename=filename):
+                if stem in ("check_build", "check-build", "a" * 64):
+                    self.assertFalse(resolve(self.root).allows(stem))
+                else:
+                    with self.assertRaises(ConfigError):
+                        resolve(self.root)
+
+    def test_invalid_harness_settings_and_required_conflicts(self):
+        required = 'tools.shell={mode="required",provider="rtk"}\n'
+        for value in ('enabled=1', 'exclude="rtk"', 'exclude=["rtk","rtk"]',
+                      'exclude=["../file"]', 'exclude=["*"]', 'exclude=[1]'):
+            self.file.write_text("schema_version=1\nharness." + value)
+            with self.subTest(value=value), self.assertRaises(ConfigError):
+                resolve(self.root)
+        for value in ('enabled=false', 'exclude=["rtk"]'):
+            self.file.write_text("schema_version=2\n" + required + "harness." + value)
+            with self.assertRaisesRegex(ConfigError, "required"):
+                resolve(self.root)
+        (self.dir / "profiles/locality.toml").write_text("harness.enabled=false")
+        self.file.write_text('schema_version=1\nprofiles=["local/locality"]')
+        with self.assertRaises(ConfigError):
+            resolve(self.root)
+        self.file.write_text("schema_version=1")
+        with self.assertRaises(ConfigError):
+            resolve(self.root, {"harness": {"exclude": ["rtk"]}})
+
     def test_checkpoint_location_is_optional_and_project_owned(self):
         key = "continuity.checkpoint_dir"
         self.assertIsNone(resolve(self.root).get(key))

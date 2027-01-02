@@ -44,6 +44,22 @@ class Recovery(Sandbox):
         self.assertFalse(self.invoke("cat service.log"))
         self.assertFalse(self.invoke("head -40 service.log"))
 
+    def test_harness_filters_log_methods_without_losing_safety_guidance(self):
+        for session, setting, compare, rg in (
+                ("off", "enabled=false", False, False),
+                ("neither", 'exclude=["rg","compare-log-errors"]', False, False),
+                ("compare", 'exclude=["rg"]', True, False),
+                ("count", 'exclude=["compare-log-errors"]', False, True)):
+            with self.subTest(setting=setting):
+                self.settings.write_text('schema_version=1\ntools.semantic.fallback=["rg"]\nharness.' + setting)
+                hint = self.invoke("cat service.log", session=session)
+                self.assertIn("whole log", hint)
+                self.assertIn("redact", hint)
+                self.assertEqual("compare-log-errors" in hint, compare)
+                self.assertEqual("rg -c" in hint, rg)
+                if session == "off":
+                    self.assertNotIn("context tools", hint)
+
     def test_discovery_warns_before_a_combined_read(self):
         discovery = "pwd && rg --files -g service.log -g earlier.md"
         combined = "cat earlier.md service.log SKILL.md"
@@ -98,10 +114,9 @@ class Recovery(Sandbox):
         self.settings.write_text("schema_version=1\nhooks.pre_tool_use=false")
         self.assertFalse(self.invoke("cat service.log"))
 
-    def test_quiet_startup_avoids_cache_creation_but_cleans_existing_state(self):
+    def test_startup_guidance_once_and_cleanup(self):
         cache = self.root / f"reinsly-{os.getuid()}"
-        self.assertFalse(self.invoke(source="startup"))
-        self.assertFalse(cache.exists())
+        self.assertIn("reuse suitable approved helpers", self.invoke(source="startup"))
         self.assertIn("checkpoint", self.invoke(source="fork"))
         current, = cache.glob("*.json")
         expired = cache / ("0" * 64 + ".json")
@@ -120,8 +135,39 @@ class Recovery(Sandbox):
         self.assertIn("session-title", note)
         self.assertFalse(self.invoke(source="startup"))
 
+    def test_concurrent_startup_claims(self):
+        from concurrent.futures import ThreadPoolExecutor
+        sessions = [f"fresh-{i}" for i in range(9)]
+        with ThreadPoolExecutor(max_workers=len(sessions)) as pool:
+            notes = list(pool.map(lambda session: self.invoke(source="startup", session=session), sessions))
+            self.assertTrue(all("Reinsly skill" in note for note in notes))
+            repeated = list(pool.map(lambda _: self.invoke(source="startup", session="shared"), sessions))
+            self.assertEqual(sum(bool(note) for note in repeated), 1)
+
+    def test_harness_on_startup_and_restoration(self):
+        for source in ("startup", "fork", "resume", "compact"):
+            self.settings.write_text('schema_version=1\nharness.exclude=["rtk","inspect_batch"]')
+            note = self.invoke(source=source)
+            self.assertIn("skills.list then skills.read", note)
+            self.assertIn("Never search plugin caches", note)
+            self.assertIn("rtk, inspect_batch", note)
+            self.assertFalse(self.invoke(source=source))
+            self.settings.write_text("schema_version=1\nharness.enabled=false")
+            note = self.invoke(source=source)
+            self.assertIn("Do not run or draft optional helper scripts", note)
+            self.assertIn("even documented read-only diagnostics", note)
+            self.assertIn("Keep required checks", note)
+            self.assertIn("Never search plugin caches", note)
+            self.assertIn("without RTK, MDQ or Serena", note)
+            self.assertNotIn("reuse suitable", note)
+        names = [f"helper_{i}" for i in range(50)]
+        self.settings.write_text("schema_version=1\nharness.exclude=" + json.dumps(names))
+        note = self.invoke(source="startup")
+        self.assertIn("harness.exclude", note)
+        self.assertNotIn("helper_0", note)
+
     def test_fork_and_delegation(self):
-        self.assertFalse(self.invoke(source="startup"))
+        self.assertIn("Reinsly skill", self.invoke(source="startup"))
         msg = self.invoke(source="fork")
         self.assertIn("checkpoint", msg)
         self.assertIn("read-only", msg)
@@ -131,8 +177,8 @@ class Recovery(Sandbox):
         self.assertIn("checkpoint", self.invoke(source="resume"))
         for owner in ("none", "provider"):
             self.settings.write_text(f'schema_version=1\ncontinuity.owner="{owner}"')
-            self.assertFalse(self.invoke(source="fork"))
-            self.assertFalse(self.invoke(source="resume"))
+            self.assertNotIn("checkpoint", self.invoke(source="fork"))
+            self.assertNotIn("checkpoint", self.invoke(source="resume"))
 
     def test_oversized_input_valid_but_no_guidance(self):
         self.assertFalse(self.invoke("cat service.log " + ("a" * 150000)))

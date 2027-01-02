@@ -5,9 +5,9 @@ description: Compare log error counts with earlier evidence, including ERROR COD
 
 # Compare log errors
 
-Follow [project and evidence boundaries](../../references/boundaries.md). Read the previous summary and identify the exact time window, severity and source to compare.
+Use the shell to read shared files from this plugin’s root (the parent of the installed `skills` directory). Read and follow `references/boundaries.md`. Read the previous summary and identify the exact time window, severity and source to compare.
 
-1. Search the whole authorized window. Use the [bundled launcher](../../bin/reinsly) with the actual uppercase code and previous count for a histogram and signed change on stable UTF-8 files. Both `ERROR TIMEOUT` and `ERROR error_type=TIMEOUT` count as TIMEOUT.
+1. Search the whole authorized window. When allowed by project harness settings, use the bundled launcher (`bin/reinsly`) with the actual uppercase code and previous count for a histogram and signed change on stable UTF-8 files. Both `ERROR TIMEOUT` and `ERROR error_type=TIMEOUT` count as TIMEOUT.
 
    ```sh
    reinsly compare-log-errors application.log --type TIMEOUT --previous 4

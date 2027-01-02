@@ -4,6 +4,7 @@ import json
 import os
 import re
 import stat
+import tempfile  # Load before taking the shared writer lock.
 import threading
 import time
 from contextlib import contextmanager, suppress
@@ -29,12 +30,11 @@ def digest(*values):
 
 
 def cache_base():
-    # Avoid importing tempfile and probing with a write on the common path.
+    # Avoid probing with a write on the common path.
     folder = os.environ.get("TMPDIR")
     if (folder and os.path.isabs(folder) and os.path.isdir(folder)
             and os.access(folder, os.W_OK | os.X_OK)):
         return Path(folder)
-    import tempfile
     return Path(tempfile.gettempdir())
 
 
@@ -171,7 +171,6 @@ def update_state(scope, delta, now, *, remove=None, claim=False):
 
 def atomic_write(file, encoded):
     """Under the scope lock, clean only the temporary inode we created."""
-    import tempfile
     temp = tempfile.NamedTemporaryFile(dir=file.parent, delete=False)
     identity = os.fstat(temp.fileno())
     try:

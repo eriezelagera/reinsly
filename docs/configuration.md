@@ -104,6 +104,24 @@ Resolve each leaf in order. Shipped default → optional explicit `--personal FI
 
 Built-in capabilities are shell, markdown, semantic, context and apple_build. Use `explain`, `explain --overrides` or `explain communication.summary --json` to inspect resolved preferences without probing tools. Project restrictions and user authorization always apply separately. Settings cannot install software, authorize fallback outside project policy or make free-form instructions machine-verifiable.
 
+## Harness
+
+With Core installed and its SessionStart hook enabled and trusted, Codex receives a reminder to select the applicable Reinsly skill from the session’s enabled skills and reuse approved helpers. Resolve shared files and commands from that installation. Never search cached copies for a missing skill. No downstream `AGENTS.md` change or explicit skill invocation is needed. The reminder includes exclusions or directs the agent to the configuration for long lists. Set `hooks.session_start = false` to silence all startup guidance.
+
+Both schemas accept these project-only settings in `.reinsly/config.toml`. Keep your existing schema version. Omitting the section preserves the defaults below.
+
+```toml
+[harness]
+enabled = true
+exclude = []
+```
+
+With `enabled = true`, all otherwise eligible providers and helpers are available. Set `exclude = ["rtk", "mdq", "serena", "inspect_batch"]` to skip those IDs. With `enabled = false`, Reinsly skips optional providers, helper reuse and new drafts. Existing disabled routes stay disabled. Disabling a required provider is a configuration error.
+
+Use exact, distinct IDs starting with a lowercase letter, up to 64 lowercase letters, digits, underscores or hyphens. Use the provider ID (including local and fallback providers), a script filename without its extension, a contributed helper's folder name or a bundled command such as `compare-log-errors`. An ID shared by several tools excludes them all. No wildcards or paths. Unknown IDs are allowed for project helpers, so check spelling.
+
+Use `reinsly explain harness.enabled` and `reinsly explain harness.exclude` to verify settings. Core filters provider selection, probes and routing reminders. Agents apply the same settings when choosing scripts. This preference does not block direct shell commands, grant permissions or turn off independent safeguards.
+
 ## Project checks
 
 Install a reader supporting these optional schema 1 settings first. Neither the built-in profiles nor a personal preference enables governance.
@@ -179,7 +197,7 @@ Use `session-limit status --json` or `session-limit disable`. Unknown and due ex
 
 ## Optional task titles
 
-Set `session.auto_title = true` at the top level of the project's `.reinsly/config.toml` alongside `schema_version = 1`. Check its origin with `reinsly explain session.auto_title`. The existing SessionStart hook cues the agent to use `reinsly session-title "Short task summary"` when the primary task changes. Task detection relies on agent judgment. No extra model request or prompt listener runs.
+Set `session.auto_title = true` at the top level of the project's `.reinsly/config.toml` alongside `schema_version = 1`. Check its origin with `reinsly explain session.auto_title`. When the harness allows `session-title`, the existing SessionStart hook cues the agent to use `reinsly session-title "Short task summary"` when the primary task changes. Task detection relies on agent judgment. No extra model request or prompt listener runs.
 
 The command uses the active `CODEX_THREAD_ID` and local Codex app-server metadata. It can title an unnamed main thread or update a title matching its session-scoped digest. Other titles, including automatically generated titles of unknown origin, are preserved. Manual changes stop automation for that scope. If ownership expires, existing titles are preserved. Only the digest and status markers enter the local hint cache. Without the hook the command remains available explicitly. A missing host, uncertain readback or workspace mismatch leaves the update unverified.
 
