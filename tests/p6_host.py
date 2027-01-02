@@ -477,7 +477,8 @@ DEFAULT_WORKFLOW = ("For engineering tasks, follow project instructions. Before 
                     "Reinsly skill from this session's enabled skills. Use skills.list then skills.read with the "
                     "listed package when available. Use only that installation for shared files and commands. "
                     "Never search plugin caches, even if the skill is missing. Check preferred tools and reuse suitable approved "
-                    "helpers within project permissions.")
+                    "helpers within project permissions. For repeated nontrivial checks, "
+                    "privately test and reuse one script when allowed. Ask before adoption.")
 
 
 def hook_summary(hook):

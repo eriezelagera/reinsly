@@ -140,7 +140,8 @@ def workflow_note(policy):
     elif excluded:
         note += ("From the first command, skip these providers and helpers, including wrappers and drafts "
                  f"(script names without extensions): {excluded}. ")
-    return note + "Check preferred tools and reuse suitable approved helpers within project permissions."
+    return (note + "Check preferred tools and reuse suitable approved helpers within project permissions. "
+            "For repeated nontrivial checks, privately test and reuse one script when allowed. Ask before adoption.")
 
 
 def handle(event, policy, state):

@@ -60,7 +60,7 @@ def check_skills(root, name):
         for link in re.findall(r"\]\(([^)]+)\)", content):
             if not contained(folder, link).is_file():
                 raise ValueError("Broken skill link")
-        for resource in re.findall(r"`((?:references|bin)/[^`]+)`", content):
+        for resource in re.findall(r"`((?:references|bin|helpers)/[^`]+)`", content):
             if not contained(root, resource).is_file():
                 raise ValueError("Broken reference")
 
@@ -222,6 +222,11 @@ def manifest(root):
         if path.is_symlink():
             raise ValueError("Linked resources are unsupported")
     if meta["name"] == "reinsly":
+        for helper in ("reinsly-flow", "reinsly-review"):
+            for filename in ("README.md", "helper.py"):
+                path = contained(root, f"helpers/{helper}/{filename}")
+                if not path.is_file() or not path.stat().st_size:
+                    raise ValueError("Missing bundled helper")
         for directory, suffix, names in (
             ("profiles", "toml", "default apple strict"),
             ("adapters", "toml", "rtk mdq context-mode mobilebuildmcp serena"),

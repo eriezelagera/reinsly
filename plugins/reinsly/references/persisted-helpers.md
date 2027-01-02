@@ -14,6 +14,8 @@ Compare the purpose, steps and expected result of requests and commands already 
 
 When automation would meaningfully reduce work, output or errors, briefly explain the benefit and proposed destination. Continue the task without waiting for a request to save a script. In planning or read-only work, only recommend changes.
 
+On the second equivalent operation, check for an approved match. For a known batch, start immediately. If none fits and drafting is allowed, test one parameterized script before the third run. For example, pass each launch or relaunch snapshot to the same state check.
+
 ## Draft privately
 
 Before drafting or offering adoption, check the proposed filename. Its stem (remove only the final extension) must match `[a-z][a-z0-9_-]{0,63}` exactly so the project can exclude it. For a new script prefer `check_build.py` over `checkBuild.py` or `check.build.py`. Never silently rename an existing tool. If the project requires an incompatible name, flag the conflict and do not offer adoption under that name.
@@ -22,7 +24,7 @@ Use authorized private storage outside active tools and discovery paths. For exa
 
 Give the helper one job. Prefer the project's conventions and Python 3.11+ standard library for orchestration. Accept varying inputs as arguments, keep credentials and private data out of code and documentation, bound output and signal failures with a meaningful exit status. Provide usage help where useful. Preserve required checks and permissions on every run.
 
-Test the draft's intended invocation and a likely failure with synthetic inputs. Isolate effects and check existing callers for extensions. Fix failures before offering adoption. Leave project tooling, instructions and shared directories untouched by the proposal.
+Test the draft's intended invocation and a likely failure with synthetic inputs. Isolate effects and check existing callers for extensions. After tests pass, run that same private draft on remaining authorized inputs in this task. Do not automate side effects without permission. This grants no reuse in another task. Leave project tooling, instructions and shared directories untouched by the proposal.
 
 ## Ask at the end
 

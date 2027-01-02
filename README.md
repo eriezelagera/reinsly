@@ -81,6 +81,8 @@ You can start without a project configuration file. Name the skill explicitly wh
 
 Ask an ordinary question like “Why did this import fail?” Reinsly workflows look for relevant diagnostics first. When the same work recurs, an agent with permission can draft and test a script privately. It finishes the task and asks whether to save the script and its usage instructions. Only your confirmation makes the draft part of the repository's workflow. Future sessions can then find it by purpose.
 
+Core includes [reinsly-flow](plugins/reinsly/helpers/reinsly-flow/README.md) to run a project's own Python gate and [reinsly-review](plugins/reinsly/helpers/reinsly-review/README.md) to preview a staged patch and hand it to an authorized reviewer. The project decides which checks and reviewers count.
+
 [Adopt a helper](docs/adoption.md#reusable-helpers) · [Contribute a helper](docs/helpers.md) · [Browse the starter example](tests/fixtures/helpers/inspect-batch/README.md)
 
 To skip selected providers and helpers, add this to the project's `.reinsly/config.toml`.

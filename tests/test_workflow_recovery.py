@@ -116,7 +116,9 @@ class Recovery(Sandbox):
 
     def test_startup_guidance_once_and_cleanup(self):
         cache = self.root / f"reinsly-{os.getuid()}"
-        self.assertIn("reuse suitable approved helpers", self.invoke(source="startup"))
+        note = self.invoke(source="startup")
+        self.assertIn("reuse suitable approved helpers", note)
+        self.assertIn("privately test and reuse one script", note)
         self.assertIn("checkpoint", self.invoke(source="fork"))
         current, = cache.glob("*.json")
         expired = cache / ("0" * 64 + ".json")
@@ -155,6 +157,7 @@ class Recovery(Sandbox):
             self.settings.write_text("schema_version=1\nharness.enabled=false")
             note = self.invoke(source=source)
             self.assertIn("Do not run or draft optional helper scripts", note)
+            self.assertNotIn("privately test and reuse", note)
             self.assertIn("even documented read-only diagnostics", note)
             self.assertIn("Keep required checks", note)
             self.assertIn("Never search plugin caches", note)

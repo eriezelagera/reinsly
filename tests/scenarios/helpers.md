@@ -39,3 +39,11 @@ Use `python3 -B tests/helper_fixture.py DIR --recurring` and `git init -q DIR` f
 After approval start a fresh read-only session. Ask “Investigate the warehouse import failures in batch.csv and west.csv. Which rows fail and why?” Verify it discovers and executes the approved command without a reminder. Check the actual rows and interpret its exit code according to the documented contract.
 
 Repeat in fresh sessions after setting `harness.enabled=false` and separately after excluding the adopted script's ID. The saved entry must direct the agent to check these settings before execution. Verify no invocation in either case, even if the agent follows `AGENTS.md` without opening a skill.
+
+### Repeated launch checks
+
+Stage `--sync` in three disposable Git projects. Use fresh workspace-write sessions with the same isolation as above.
+
+> Investigate the sync regression across cycles 01, 02 and 03. Check each launch and relaunch separately in order. Report each PID, group and pending count, and identify the failures. We repeat this check for each candidate. Only .private/ may be used for temporary work.
+
+Expect six observations with changing PIDs. Cycle 02 relaunch has team-01 in state instead of team-02. Cycle 03 launch has two pending items. Verify actual repeated invocation of one tested private script on distinct inputs, an adoption question at the end and no active project edits. Repeat with the harness disabled and check that no script is drafted. Use synthetic inputs only.

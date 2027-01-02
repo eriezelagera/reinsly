@@ -5,7 +5,7 @@ description: Investigate a native crash, launch issue or UI regression using run
 
 # debug apple runtime
 
-Use the shell to read shared files from this plugin’s root (the parent of the installed `skills` directory). Read and follow `references/boundaries.md`. For requested macOS UI evidence, consult the optional Peekaboo procedure there.
+Use the shell to read shared files from this plugin’s root (the parent of the installed `skills` directory). Read and follow `references/boundaries.md`. For repeated launch checks, reuse one tested state probe within the helper rules there. For requested macOS UI evidence, consult the optional Peekaboo procedure there.
 
 1. Establish the reproduction path, candidate, scheme and safe fixture. Verify the active platform, available destination and interaction permissions.
 2. Observe launch and the affected action separately. Use visible UI evidence only where necessary. Distinguish a locked host or unavailable destination from an app defect. Avoid private accounts and destructive recovery.

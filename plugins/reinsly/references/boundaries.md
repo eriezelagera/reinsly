@@ -24,9 +24,9 @@ Avoid repeated prompts and retry loops. Start a long task once and monitor it wi
 
 If `harness.enabled=false`, skip this section. Do not run or draft optional scripts, including documented read-only diagnostics. Inspect inputs directly and keep mandatory checks. Otherwise apply the steps below only to helpers allowed by `harness.exclude`.
 
-Before composing a nontrivial command or script, check project instructions, documented tasks and relevant scripts by purpose, then applicable shared guidance. Skip drafts and templates. Reuse a match after checking its source, scope, arguments and effects against current permissions. Keep simple one-offs inline.
+Before composing a nontrivial command or script, check project instructions, documented tasks and relevant scripts by purpose, then applicable shared guidance. Skip templates and prior drafts during discovery. Reuse a match after checking its source, scope, arguments and effects against current permissions. Keep simple one-offs inline.
 
-Notice repeated requests or command sequences even with different inputs. If a reusable script would save meaningful time, context or mistakes, follow the [helper convention](persisted-helpers.md) without waiting for a skill request. Announce the benefit and privately draft and test the script within scope. Finish the task, then ask whether to adopt that draft and its usage entry. Only after explicit confirmation install it and teach the repository when to reuse it. In planning or read-only work only recommend changes.
+Notice repeated requests or command sequences even with different inputs. If a reusable script would save meaningful time, context or mistakes, follow the [helper convention](persisted-helpers.md) without waiting for a skill request. On the second equivalent check, look for a reusable command. For a known batch, do this up front. If none fits, test one private script before the third check and run it on the remaining inputs within this task and current permissions. Skip trivial lookups, failed retries and unauthorized side effects. Finish the task, then ask whether to adopt that draft and its usage entry. Only after explicit confirmation install it and teach the repository when to reuse it. In planning or read-only work only recommend changes.
 
 ## Resource cleanup
 

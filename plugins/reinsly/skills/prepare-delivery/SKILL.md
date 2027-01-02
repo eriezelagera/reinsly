@@ -9,6 +9,8 @@ Use the shell to read shared files from this plugin’s root (the parent of the 
 
 For a versioned release, apply the project's conventions and release versioning guidance (`references/versioning.md`).
 
+Prefer the project's existing commands. Where allowed by `[harness]`, see `helpers/reinsly-flow/README.md` for running a project-defined Python gate and `helpers/reinsly-review/README.md` for previewing or handing off a staged patch. Use the active plugin root. Skip disabled or excluded helpers. A preview or successful handoff cannot establish sign-off.
+
 1. Confirm the authorized stopping point and resolve outstanding decisions affecting the PR's scope. Pin base, head and task-owned changes including new files. Check required tests and original preflight. Use delegated `change-size` against the immediate parent where configured. Report partial counts.
 2. Check the final wording with the project's checker or, for shared defaults, the bundled launcher (`bin/reinsly`) described in Git naming (`references/git-naming.md`). Use `check-name-pair` for a commit subject and PR title together. Follow the project template and prefer an existing open PR for the same outcome. Separate local checks from remote acceptance.
 3. Before the first delivery write, run the independent review step below. Recheck the candidate and project gates before each protected action. Report readiness, gaps and rollback.

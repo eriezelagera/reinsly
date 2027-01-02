@@ -83,7 +83,9 @@ class Packages(Sandbox):
 
     def test_development_pair_and_required_helpers(self):
         from reinsly.validation import validate_package
-        for source, helpers in [(CORE, ("reinsly/cleanup.py", "reinsly/resources.py", "reinsly/ledger.py")),
+        for source, helpers in [(CORE, ("reinsly/cleanup.py", "reinsly/resources.py", "reinsly/ledger.py",
+                                       "helpers/reinsly-flow/helper.py", "helpers/reinsly-review/helper.py",
+                                       "helpers/reinsly-flow/README.md", "helpers/reinsly-review/README.md")),
                                 (APPLE, ("resources.py", "references/resource-lifecycle.md"))]:
             self.assertEqual(json.loads((source / "plugin.json").read_text())["version"], "0.1.0")
             copy = shutil.copytree(source, self.root / source.name)

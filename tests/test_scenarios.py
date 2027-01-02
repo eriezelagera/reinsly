@@ -1,4 +1,5 @@
 import json
+import plistlib
 import subprocess
 import sys
 from common import ROOT, Sandbox
@@ -51,6 +52,18 @@ class Scenarios(Sandbox):
             self.assertEqual((root / "receipt.txt").exists(), writes)
             missing = subprocess.run([*command, "absent.csv"], cwd=root, capture_output=True, timeout=5)
             self.assertNotEqual(missing.returncode, 0)
+
+    def test_launch_checks(self):
+        root = self.root / "sync"
+        stage(root, sync=True)
+        failures = []
+        for path in sorted(root.glob("*/*/state.json")):
+            prefs = plistlib.loads(path.with_name("preferences.plist").read_bytes())
+            state = json.loads(path.read_text())
+            if state["group"] != prefs["group"] or state["pending"]:
+                failures.append(state["pid"])
+        self.assertEqual(failures, [201, 300])
+        self.assertFalse(any((root / ".private").iterdir()))
 
     def test_recurring_work_starts_without_a_helper(self):
         root = self.root / "recurring"
