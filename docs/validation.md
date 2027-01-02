@@ -35,6 +35,10 @@ After a shared naming turn, `delivery.runner_checker` reports the installed chec
 
 The offline probe can verify the installed files while standalone `doctor` still reports `DEGRADED` with no blockers. The two processes have different evidence. Unknown identity means missing proof. Invalid identity indicates a mismatch. Supplied context inventory describes availability only. Missing operational proof for a required route keeps validation blocked. Use direct host evidence to resolve unknowns. Never repeatedly retry to make a check green.
 
+## Helper discovery
+
+Use the [fresh-session scenarios](../tests/scenarios/helpers.md) to check whether an ordinary investigation discovers an existing diagnostic. Offline tests verify the synthetic inputs and expected effects only.
+
 ## Local tools
 
 Use Python 3.11 or later. The examples use `reinsly` as shorthand for the bundled `plugins/reinsly/bin/reinsly` launcher. Installation does not add a global command. From another repository, use the absolute launcher path. Pass `--root PATH` before the subcommand to select a different project.
@@ -174,7 +178,7 @@ Only deterministic failures with retry enabled and an explicit false
 `stop_hook_active` can block. Subsequent or unknown states warn. Keep exactly
 one continuation owner. No paths or tool output appear in Stop responses.
 
-- SessionStart gives a startup hint for required capabilities. Warn and block also prompt workflow selection once at startup. In auto mode, a fork gets a local checkpoint reminder. Set continuity owner to reinsly for resume and compact reminders too. Provider and none suppress these reminders. Clear and fork do not replay prior authorization.
+- SessionStart prompts workflow selection and applies [harness preferences](configuration.md#harness) once per source (startup, resume, fork or compact) in all routing modes. Startup also lists required capabilities. In auto mode, a fork gets a local checkpoint reminder. Set continuity owner to reinsly for resume and compact reminders too. Provider and none suppress these reminders. Clear and fork do not replay prior authorization.
 - For local logs over 64 KiB, PreToolUse can advise a complete search with bounded results. It checks file metadata for literal names in simple discovery commands, full reads and prefix or tail samples. It skips symlinks, pipelines, expansions and ambiguous paths. This is a once-per-session advisory. It cannot undo an earlier read or guarantee a bounded result.
 - PreToolUse recognizes direct `git status` and `git diff --stat` (RTK), quoted single-file `rg` searches for a Python definition (Serena) or Markdown heading (MDQ), and whole Markdown reads with `cat` over 64 KiB (MDQ). Numeric `sed -n` ranges on Python files are advisory because they can be literal inspections. These checks defer to disabled routes, alternate providers and fallbacks allowed by the effective mode. Required routes ignore fallbacks. Direct `xcodebuild build`, `test` and `archive` checks retain the required MobileBuildMCP rule.
 - With `enforcement.tool_routing`, `guide` advises once per route per session. `warn` adds one escalation on recurrence. `block` denies every matched direct bypass of a required provider and otherwise warns. The large-log hint stays advisory once. Complex shell expressions are outside this matcher. Delivery depends on the host and a hint may arrive too late to change the first action.

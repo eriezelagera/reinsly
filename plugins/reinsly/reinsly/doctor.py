@@ -18,15 +18,19 @@ def observe(deep=False, *, config=None, scope="all"):
     for tool, cap in (("rtk", "shell"), ("mdq", "markdown"), ("ast-grep", "semantic")):
         if scope not in ("all", cap):
             continue
+        primary = True
         if config:
             prefix = f"tools.{cap}."
             mode = config.get(prefix + "mode")
-            if mode == "disabled" or config.get(prefix + "provider", tool) != tool:
+            if not config.allows(tool) or mode == "disabled":
+                continue
+            primary = config.get(prefix + "provider", adapters()[cap]["provider"]) == tool
+            if not primary and (mode == "required" or tool not in config.get(prefix + "fallback", ())):
                 continue
         path = shutil.which(tool)
         status = "available" if path else "unavailable"
         # Never execute an arbitrary project-local program found through PATH.
-        if (deep and tool in ("rtk", "mdq") and path
+        if (deep and primary and tool in ("rtk", "mdq") and path
                 and Path(path).parent in (Path("/opt/homebrew/bin"), Path("/usr/local/bin"))):
             try:
                 args = ["grep", "Alpha"] if tool == "rtk" else ["# Alpha"]
@@ -112,11 +116,11 @@ def diagnose(scope, observations, deep=False, *, config):
             provider = route.provider or config.get(f"tools.{cap}.provider", spec["provider"])
             observation = observation_for(observations, provider)
             check.update(optional_operations=list(route.optional_operations), source="unknown")
-            if mode == "disabled":
+            if route.status == "skipped":
                 check["source"] = "policy"
             elif route.status == "operational":
                 check.update(source="operation", reason="Active workspace operation verified")
-            elif observation.operations is not None:
+            elif config.allows(provider) and observation.operations is not None:
                 missing = sorted(set(spec["operations"]).difference(observation.operations))
                 check["source"] = "inventory"
                 if missing:

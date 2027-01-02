@@ -6,18 +6,44 @@ import stat
 import subprocess
 
 
-def git(root, *args):
+def git(root, *args, limit=None):
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1",
                GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
     try:
-        return subprocess.check_output(
-            ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull,
-             "-c", "submodule.recurse=false", "-c", "core.trustctime=true",
-             "-c", "core.checkStat=default", *args], cwd=root, env=env,
-            timeout=15, stderr=subprocess.DEVNULL)
+        command = ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull,
+                   "-c", "submodule.recurse=false", "-c", "core.trustctime=true",
+                   "-c", "core.checkStat=default", *args]
+        if limit is not None:
+            return _bounded(command, root, env, limit)
+        return subprocess.check_output(command, cwd=root, env=env, timeout=15, stderr=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         raise ValueError("Git evidence unavailable") from None
+
+
+def _bounded(command, root, env, limit):
+    """Stop reading on overflow, even for an unterminated record."""
+    import select
+    import time
+    output = bytearray()
+    end = time.monotonic() + 15
+    with subprocess.Popen(command, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as child:
+        try:
+            while len(output) <= limit:
+                left = end - time.monotonic()
+                if left <= 0 or not select.select([child.stdout], [], [], left)[0]:
+                    raise ValueError("Git output timed out")
+                chunk = os.read(child.stdout.fileno(), min(65536, limit + 1 - len(output)))
+                if not chunk:
+                    if child.wait(timeout=max(0, end - time.monotonic())):
+                        raise ValueError("Git command failed")
+                    return bytes(output)
+                output.extend(chunk)
+            raise ValueError("Git output exceeds review limit")
+        finally:
+            if child.poll() is None:
+                child.kill()
 
 
 def revision(root, ref):

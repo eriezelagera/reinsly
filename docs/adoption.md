@@ -1,5 +1,21 @@
 # Private adoption and rollback
 
+## Reusable helpers
+
+List useful commands near the workflow they support. Include purpose, working directory, invocation, prerequisites and side effects. Keep project commands in project guidance and personal commands in personal guidance. Document project restrictions even for a globally available command.
+
+Both plugins include discovery guidance in their workflows. Host selection varies. If local workflows take precedence, you can add this to the project's `AGENTS.md` to cover ordinary tasks without naming a skill.
+
+> Respect `[harness]` in `.reinsly/config.toml`. Skip disabled or excluded providers and helpers. Check applicable project and shared commands before writing scripts. Skip drafts and templates. Verify scope, trust and effects before reuse. When automation would help with repeated work, privately draft and test it where allowed. Finish the task and ask whether to adopt the exact script and usage entry. Only after explicit confirmation install the reviewed version and document it here.
+
+Choose a filename whose stem is a valid [exclusion ID](configuration.md#harness) before offering adoption. For example, after confirmation the agent could add this entry to the project's `AGENTS.md` or a guide it already references.
+
+> For warehouse import failures, first check `[harness]` in `.reinsly/config.toml` if present. Skip this command if `enabled=false` or `exclude` contains `inspect_batch`. Otherwise run `python3 scripts/inspect_batch.py FILE` from the repository root. Requires Python 3.11+. Reads the CSV and reports invalid rows without modifying files.
+
+This entry is how the repository remembers. The agent uses the available conversation and project guidance without collecting prompt history. Declining or leaving the question unanswered keeps drafts inactive. Local adoption never submits a [community contribution](helpers.md). To pause a helper without removing it, add its ID to [harness exclusions](configuration.md#harness).
+
+To check adoption, start a fresh session and ask about a failure covered by a documented diagnostic. Verify the agent found and ran the correct command without prompting. Reading instructions alone establishes no execution evidence. See the [Core convention](../plugins/reinsly/references/persisted-helpers.md) for details.
+
 ## Verify a marketplace update
 
 Run `reinsly verify-install` from the consumer root using installed Core’s [bin/reinsly](../plugins/reinsly/bin/reinsly) launcher. By default projects with a `.reinsly/config.toml` follow the registered Git marketplace under `CODEX_HOME` (default `~/.codex`). Update the marketplace and both cached packages once for all such projects. Verification checks both packages against the clean marketplace by version, file inventory, bytes and executable permissions. Verify active skills and hook ownership separately in a fresh session.

@@ -1,3 +1,7 @@
+[harness]
+enabled = true
+exclude = []
+
 [hooks]
 session_start = true
 pre_tool_use = true

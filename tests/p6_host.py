@@ -472,14 +472,29 @@ class Client:
                 return status
 
 
+# The quiet README scenario permits only this one context, with no extra advice.
+DEFAULT_WORKFLOW = ("For engineering tasks, follow project instructions. Before exploring, select the applicable "
+                    "Reinsly skill from this session's enabled skills. Use skills.list then skills.read with the "
+                    "listed package when available. Use only that installation for shared files and commands. "
+                    "Never search plugin caches, even if the skill is missing. Check preferred tools and reuse suitable approved "
+                    "helpers within project permissions. For repeated nontrivial checks, "
+                    "privately test and reuse one script when allowed. Ask before adoption.")
+
+
 def hook_summary(hook):
     body = " ".join(e.get("text", "") for e in hook["entries"]).lower()
+    contexts = [e.get("text", "").strip() for e in hook["entries"] if e["kind"] == "context"]
+    workflows = sum(text.count(DEFAULT_WORKFLOW) for text in contexts)
     category = next((label for text, label in (
         ("timed out", "timeout"), ("timeout", "timeout"), ("permission denied", "permission"),
         ("not found", "missing"), ("cancel", "cancelled"), ("exit code", "exit"),
         ("whole log", "log-guidance"), ("checkpoint", "workspace-guidance")) if text in body), None)
+    if contexts == [DEFAULT_WORKFLOW]:
+        category = "workflow-guidance"
+    elif contexts and not category:
+        category = "other-guidance"
     return dict(event=hook["eventName"], status=hook["status"], ms=hook.get("durationMs"),
-                entries=[e["kind"] for e in hook["entries"]],
+                entries=[e["kind"] for e in hook["entries"]], workflows=workflows,
                 category=category or ("unclassified" if hook["status"] != "completed" else "silent"))
 
 

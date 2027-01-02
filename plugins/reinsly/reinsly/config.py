@@ -33,11 +33,12 @@ ENUMS = {
     "enforcement.tool_routing": ("guide", "warn", "block"),
     **{f"tools.{c}.mode": MODES for c in CAPS},
 }
-FLAGS = {f"hooks.{h}" for h in HOOKS} | {"communication.prefer_tables", "communication.summary", "session.auto_title"}
+FLAGS = {f"hooks.{h}" for h in HOOKS} | {
+    "communication.prefer_tables", "communication.summary", "session.auto_title", "harness.enabled"}
 FLAGS.update(HOOK_DEFAULTS.keys() - GUARDS.keys())
 PROVIDERS = {f"tools.{c}.provider" for c in CAPS}
 ARRAYS = {f"tools.{c}.fallback" for c in CAPS} | {
-    "cleanup.retain", "cleanup.manual",
+    "cleanup.retain", "cleanup.manual", "harness.exclude",
     "policy.required_capabilities", "tools.context.optional_operations", "governance.levels"}
 PHASES = ("preflight", "postflight")
 INTERNAL_CHECKS = frozenset({"delta", "timing"})
@@ -72,6 +73,8 @@ def check(key, value, source):
         raise ConfigError("Personal settings support communication and provider preferences only")
     if key == "policy.required_capabilities" and source not in ("project", "default"):
         raise ConfigError("Mandatory capabilities belong to the project")
+    if key.startswith("harness.") and source not in ("project", "default"):
+        raise ConfigError("Harness settings belong to the project")
     local_field = key.rsplit(".", 1)[1] if key.startswith("tools.local_") else None
     if local_field or key.startswith("cleanup.") or key in (
             "governance.mode", "session.limit_hours", "continuity.checkpoint_dir"):
@@ -163,8 +166,13 @@ class EffectiveConfig:
         from .state import digest
         return digest({k: self.get(k) for k in self.history
                        if (self.version == 2 and (k.startswith("hooks.") or k == "naming.suffix")) or
+                       (k.startswith("harness.") and self.get(k) != self.history[k][0]["value"]) or
                        k == "continuity.checkpoint_dir" or k.startswith(
                            ("governance.", "enforcement.", "policy.", "tools.", "cleanup."))})
+
+    def allows(self, name):
+        """Project harness preference only. This grants no execution authority."""
+        return self.get("harness.enabled") and name not in self.get("harness.exclude")
 
     def get(self, key, default=None):
         return self.history[key][-1]["value"] if key in self.history else default
@@ -221,6 +229,8 @@ def resolve_project(files, personal=None) -> EffectiveConfig:
             raise ConfigError(f"Project requires tools.{cap}.mode = required")
         if mode in ("preferred", "required") and not result.get(f"tools.{cap}.provider"):
             raise ConfigError(f"Missing tools.{cap}.provider")
+        if mode == "required" and not result.allows(result.get(f"tools.{cap}.provider")):
+            raise ConfigError(f"Harness settings conflict with required tools.{cap}.provider")
     return result
 
 

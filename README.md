@@ -19,7 +19,7 @@
 
 Reinsly is a **project-aware engineering harness for Codex**. It helps Codex plan, implement, debug and review changes using your repository’s tools, conventions and approval rules.
 
-**Reinsly** includes eight general engineering skills. **Reinsly Apple** adds six skills for Swift and Apple platforms. Both plugins are in development.
+**Reinsly** includes nine general engineering skills. **Reinsly Apple** adds six skills for Swift and Apple platforms. Both plugins are in development.
 
 ## Why Reinsly?
 
@@ -70,11 +70,30 @@ You can start without a project configuration file. Name the skill explicitly wh
 | [Plan a migration](plugins/reinsly/skills/plan-implementation/SKILL.md) | “Plan the storage migration so older clients still work.” | Ordered steps, compatibility checks and a rollback plan. |
 | [Implement a change](plugins/reinsly/skills/implement-change/SKILL.md) | “Fix the parser without touching my other edits.” | A focused patch, a regression check and remaining risks. |
 | [Investigate a failure](plugins/reinsly/skills/investigate-bug/SKILL.md) | “Find the smallest input that reproduces this timeout.” | Likely causes ranked by evidence and a way to test each one. |
+| [Save a reusable helper](plugins/reinsly/skills/persist-helper/SKILL.md) | “We check these reports every week. Which rows failed?” | The results, a tested private draft when useful and a choice to save it for this project. |
 | [Compare logs](plugins/reinsly/skills/compare-log-errors/SKILL.md) | “Did timeouts increase after the deploy?” | Counts for the full window, the difference and redacted examples. |
 | [Resume work](plugins/reinsly/skills/resume-project-work/SKILL.md) | “I switched branches. What’s still safe to continue?” | What changed since the handoff and which checks still apply. |
 | [Review a change](plugins/reinsly/skills/review-code/SKILL.md) | “Review this patch for lost edits during recovery.” | Findings ordered by impact, with file locations and ways to reproduce them. |
 | [Check readiness](plugins/reinsly/skills/validate-change/SKILL.md) | “What passed for this revision, and what still needs proof?” | Separate results for builds, tests, runtime behavior and deployment. |
 | [Prepare delivery](plugins/reinsly/skills/prepare-delivery/SKILL.md) | “Draft a commit subject and PR title. Check both.” | Proposed wording and any unresolved delivery requirements. |
+
+## Reusing helpers
+
+Ask an ordinary question like “Why did this import fail?” Reinsly workflows look for relevant diagnostics first. When the same work recurs, an agent with permission can draft and test a script privately. It finishes the task and asks whether to save the script and its usage instructions. Only your confirmation makes the draft part of the repository's workflow. Future sessions can then find it by purpose.
+
+Core includes [reinsly-flow](plugins/reinsly/helpers/reinsly-flow/README.md) to run a project's own Python gate and [reinsly-review](plugins/reinsly/helpers/reinsly-review/README.md) to preview a staged patch and hand it to an authorized reviewer. The project decides which checks and reviewers count.
+
+[Adopt a helper](docs/adoption.md#reusable-helpers) · [Contribute a helper](docs/helpers.md) · [Browse the starter example](tests/fixtures/helpers/inspect-batch/README.md)
+
+To skip selected providers and helpers, add this to the project's `.reinsly/config.toml`.
+
+```toml
+[harness]
+enabled = true
+exclude = ["rtk", "serena", "inspect_batch"]
+```
+
+Set `enabled = false` to turn off optional harnessing. See [project settings](docs/configuration.md#harness) for defaults and required checks.
 
 ## Reinsly Apple
 

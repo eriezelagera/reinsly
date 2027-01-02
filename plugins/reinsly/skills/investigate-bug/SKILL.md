@@ -5,7 +5,7 @@ description: Investigate a failure, crash or regression. Skip speculative featur
 
 # investigate bug
 
-Follow [project and evidence boundaries](../../references/boundaries.md).
+Use the shell to read shared files from this plugin’s root (the parent of the installed `skills` directory). Read and follow `references/boundaries.md`. Check `.reinsly/config.toml` for harness exclusions before using documented diagnostics. For repeated checks across inputs or launches, proactively test and rerun one private script when allowed. Follow the draft and confirmation steps (`references/persisted-helpers.md`).
 
 1. Capture the exact observed failure, environment and constraints. Reproduce safely with the smallest input. Rank hypotheses by direct evidence and impact.
 2. Distinguish provider or permission failures from application failures. Check one prediction per hypothesis and reassess when evidence contradicts it. Do not loop on unchanged failures.

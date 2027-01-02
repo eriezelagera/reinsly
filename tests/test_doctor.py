@@ -3,7 +3,7 @@ import subprocess
 
 from common import BIN, CORE, Sandbox
 from reinsly.doctor import diagnose, observe
-from reinsly.capabilities import Observation
+from reinsly.capabilities import Observation, select
 from reinsly.config import resolve
 
 
@@ -185,7 +185,37 @@ class Health(Sandbox):
         with patch("reinsly.doctor.shutil.which", return_value=None) as which:
             observe(True, config=resolve(self.root))
             self.assertNotIn("rtk", [c.args[0] for c in which.call_args_list])
+        file.write_text('schema_version=1\nharness.exclude=["rtk","ast-grep"]')
+        with patch("reinsly.doctor.shutil.which", return_value=None) as which:
+            observe(True, config=resolve(self.root))
+            which.assert_called_once_with("mdq")
 
+
+    def test_excluded_primary_keeps_allowed_fallback_discoverable(self):
+        from unittest.mock import patch
+        file = self.root / ".reinsly/config.toml"
+        file.parent.mkdir()
+        file.write_text('schema_version=1\nharness.exclude=["serena"]\n'
+                        'tools.semantic={mode="preferred",provider="serena",fallback=["ast-grep"]}')
+        policy = resolve(self.root)
+        with patch("reinsly.doctor.shutil.which", return_value="/usr/local/bin/ast-grep") as which:
+            observations = observe(config=policy, scope="semantic")
+            which.assert_called_once_with("ast-grep")
+        route = select("semantic", policy, observations)
+        self.assertEqual((route.provider, route.status), ("ast-grep", "available"))
+
+    def test_deep_check_does_not_execute_fallback(self):
+        from unittest.mock import patch
+        file = self.root / ".reinsly/config.toml"
+        file.parent.mkdir()
+        file.write_text('schema_version=1\nharness.exclude=["custom"]\n'
+                        'tools.shell={mode="preferred",provider="custom",fallback=["rtk"]}')
+        policy = resolve(self.root)
+        with patch("reinsly.doctor.shutil.which", return_value="/usr/local/bin/rtk"), \
+                patch("reinsly.doctor.subprocess.run") as run:
+            observations = observe(True, config=policy, scope="shell")
+            run.assert_not_called()
+        self.assertEqual(select("shell", policy, observations).provider, "rtk")
 
     def test_probe_cleanup_warning_preserves_observation(self):
         import io

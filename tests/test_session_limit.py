@@ -75,7 +75,9 @@ class Limits(Sandbox):
         for key, value in [("hooks.session_start", False), ("continuity.owner", "provider")]:
             config = resolve(self.root)
             config.history[key][-1]["value"] = value
-            self.assertIsNone(handle(event, config, self.scope))
+            result = handle(event, config, self.scope)
+            self.assertEqual(bool(result), key == "continuity.owner")
+            self.assertNotIn("handoff", str(result))
         with patch("time.time", return_value=4000):
             self.assertIn("handoff", str(handle(event, self.config, self.scope)))
             self.assertIsNone(handle(event, self.config, self.scope))

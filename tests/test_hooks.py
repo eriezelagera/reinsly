@@ -40,7 +40,7 @@ class Events(Sandbox):
             policy = resolve(self.root)
             scope = Scope(str(self.root), level, "rev", "policy", self.root)
             start = dict(self.events[0], source="startup")
-            self.assertEqual(bool(handle(start, policy, scope)), level != "guide")
+            self.assertEqual(str(handle(start, policy, scope)).count("Reinsly skill"), 1)
             self.assertFalse(handle(start, policy, scope))
             for cmd, provider in [("rtk proxy rg -n '^def parse' unit.py", "Serena"),
                                   ("rg '^## Setup' huge.md", "MDQ"), ("git status", "RTK")]:
@@ -88,7 +88,7 @@ class Events(Sandbox):
                       {**self.events[2], "tool_response": {"exit_code": 1}},
                       {**self.events[2], "tool_response": {"code": "compiler_error"}}]:
             self.assertFalse(handle(event, self.config, self.scope))
-        self.assertIsNone(handle(self.events[0], resolve(self.root.parent), self.scope))
+        self.assertNotIn("checkpoint", str(handle(self.events[0], resolve(self.root.parent), self.scope)))
         self.assertIsNone(handle(self.events[2], self.config, None))
 
     def test_command_and_registration(self):
