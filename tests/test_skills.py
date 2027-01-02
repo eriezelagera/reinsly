@@ -81,6 +81,19 @@ class Workflows(Sandbox):
                           "review-code", "validate-change", "prepare-delivery",
                           "compare-log-errors", "resume-project-work", "persist-helper"})
 
+    def test_decline_convention_matches_across_plugins(self):
+        for package in (CORE, ROOT / "plugins/reinsly-apple"):
+            with self.subTest(package=package.name):
+                section = (package / "references/boundaries.md").read_text().split(
+                    "## Reusable helpers", 1)[1].split("\n## ", 1)[0]
+                self.assertIn(".private/reinsly-declined.txt", section)
+                self.assertIn("mktemp -d", section)
+        for guide in ("skills/persist-helper/SKILL.md", "references/persisted-helpers.md"):
+            self.assertIn("reinsly-declined.txt", (CORE / guide).read_text())
+        example = (ROOT / "docs/adoption.md").read_text().split("\n> ", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("reinsly-declined.txt", example)
+        self.assertIn("mktemp -d", example)
+
     def test_helper_inventory_is_exact(self):
         copy = shutil.copytree(CORE, self.root / "core")
         self.assertFalse(validate_package(copy))

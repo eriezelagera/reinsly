@@ -12,6 +12,8 @@ Check the documented purpose, working directory, dependencies, arguments and sid
 
 Compare the purpose, steps and expected result of requests and commands already visible in this task. The same comparison with different filenames can be recurring work. An explicit weekly task also counts. Retries after a failure and trivial lookups alone do not. Never mine session history or store prompts to infer repetition.
 
+Before proposing automation, apply the [private storage rules](boundaries.md#reusable-helpers). Check the designated private directory's `reinsly-declined.txt` without listing drafts. If an ID such as `check_sync` covers this operation, use direct checks and skip the proposal. Different inputs or a different filename do not reopen a decline. A user can remove the ID to resume suggestions.
+
 When automation would meaningfully reduce work, output or errors, briefly explain the benefit and proposed destination. Continue the task without waiting for a request to save a script. In planning or read-only work, only recommend changes.
 
 On the second equivalent operation, check for an approved match. For a known batch, start immediately. If none fits and drafting is allowed, test one parameterized script before the third run. For example, pass each launch or relaunch snapshot to the same state check.
@@ -20,7 +22,7 @@ On the second equivalent operation, check for an approved match. For a known bat
 
 Before drafting or offering adoption, check the proposed filename. Its stem (remove only the final extension) must match `[a-z][a-z0-9_-]{0,63}` exactly so the project can exclude it. For a new script prefer `check_build.py` over `checkBuild.py` or `check.build.py`. Never silently rename an existing tool. If the project requires an incompatible name, flag the conflict and do not offer adoption under that name.
 
-Use authorized private storage outside active tools and discovery paths. For example, use a new file in a project-approved, ignored and untracked private directory. Verify ownership and avoid links. Keep the draft available for review, separate from disposable scratch. If no suitable location is allowed, recommend the helper instead. Never edit a live helper to stage an extension. Draft a patch or a separate copy.
+Use authorized private storage outside active tools and discovery paths. Create a new, private directory atomically for each draft, for example with `mktemp -d .private/helper.XXXXXXXX` under an approved private root. Use only the returned path. Never fall back to a pre-existing directory or run a script after a failed write. Keep the draft available for review, separate from disposable scratch. If no suitable location is allowed, recommend the helper instead. Never edit a live helper to stage an extension. Draft a patch or a separate copy.
 
 Give the helper one job. Prefer the project's conventions and Python 3.11+ standard library for orchestration. Accept varying inputs as arguments, keep credentials and private data out of code and documentation, bound output and signal failures with a meaningful exit status. Provide usage help where useful. Preserve required checks and permissions on every run.
 
@@ -32,9 +34,9 @@ Report the requested result first. Show the reviewable draft or diff, test outco
 
 > For warehouse import failures, first check `[harness]` in `.reinsly/config.toml` if present. Skip this command if `enabled=false` or `exclude` contains `inspect_batch`. Otherwise run `python3 scripts/inspect_batch.py FILE` from the repository root. Requires Python 3.11+. Reads the CSV and reports invalid rows without modifying files.
 
-End with one question such as “Save this draft as `scripts/inspect_batch.py` and add the entry above to this repository's `AGENTS.md` for future sessions?”
+Explain where a decline will be remembered. End with one question such as “Save this draft as `scripts/inspect_batch.py` and add the entry above to this repository's `AGENTS.md` for future sessions?”
 
-Silence, an ambiguous response or a decline leaves the draft inactive. Do not rediscover it as a tool or repeat a declined proposal without new reason. Respect private retention and cleanup rules.
+Silence, an ambiguous response or a decline leaves the draft inactive. Only on an explicit decline, record the proposed ID under the private storage rules above. Verify the file is ignored, untracked, owner-only and regular before appending. Create it privately if absent. Never store prompts, paths or explanations, change ignore rules or edit active guidance on decline. Do not offer it again unless the user reopens it. Respect private retention and cleanup rules.
 
 ## Adopt after explicit confirmation
 

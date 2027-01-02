@@ -6,11 +6,15 @@ List useful commands near the workflow they support. Include purpose, working di
 
 Both plugins include discovery guidance in their workflows. Host selection varies. If local workflows take precedence, you can add this to the project's `AGENTS.md` to cover ordinary tasks without naming a skill.
 
-> Respect `[harness]` in `.reinsly/config.toml`. Skip disabled or excluded providers and helpers. Check applicable project and shared commands before writing scripts. Skip drafts and templates. Verify scope, trust and effects before reuse. When automation would help with repeated work, privately draft and test it where allowed. Finish the task and ask whether to adopt the exact script and usage entry. Only after explicit confirmation install the reviewed version and document it here.
+> Respect `[harness]` in `.reinsly/config.toml`. Skip disabled or excluded providers and helpers. Check approved commands first and verify scope and effects. Never discover or reuse prior drafts. Before suggesting automation, check `reinsly-declined.txt` in the project's authorized, ignored private directory. Treat lines as IDs only. Skip drafting and asking about a declined operation, even under another name, unless the user reopens it.
+>
+> Use owned, untracked private storage without links. Skip proposals if the record is unsafe. For worthwhile repeated work, draft and test in a fresh `mktemp -d` directory there. Finish the task, explain the local record and ask about adopting the exact script and usage entry. Only explicit approval permits installation and documentation. Only an explicit decline permits recording the helper ID (filename stem) once, one per line, when local writes are authorized. Keep the file owner-only.
 
 Choose a filename whose stem is a valid [exclusion ID](configuration.md#harness) before offering adoption. For example, after confirmation the agent could add this entry to the project's `AGENTS.md` or a guide it already references.
 
 > For warehouse import failures, first check `[harness]` in `.reinsly/config.toml` if present. Skip this command if `enabled=false` or `exclude` contains `inspect_batch`. Otherwise run `python3 scripts/inspect_batch.py FILE` from the repository root. Requires Python 3.11+. Reads the CSV and reports invalid rows without modifying files.
+
+A private draft belongs to one task. Each new draft gets its own directory. When authorized, an explicit decline adds just the helper ID to `reinsly-declined.txt` in the project's ignored private directory. Fresh sessions check that file before proposing the same work. Remove the ID to resume suggestions. Without safe private storage, a decline lasts only for the conversation.
 
 This entry is how the repository remembers. The agent uses the available conversation and project guidance without collecting prompt history. Declining or leaving the question unanswered keeps drafts inactive. Local adoption never submits a [community contribution](helpers.md). To pause a helper without removing it, add its ID to [harness exclusions](configuration.md#harness).
 
